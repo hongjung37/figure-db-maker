@@ -1,0 +1,15 @@
+.venv/
+.env
+.env.*
+!.env.example
+outputs/
+data/
+frontend/node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+*.pt
+*.onnx
+*.tsbuildinfo
+
+

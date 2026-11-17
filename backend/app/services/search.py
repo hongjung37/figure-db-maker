@@ -1,0 +1,292 @@
+"""SearchProvider plugin abstraction: Gemini Search Grounding & SerpAPI Google Lens."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import re
+from abc import ABC, abstractmethod
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import requests
+from PIL import Image
+
+TRUSTED_DOMAINS: dict[str, int] = {
+    "myfigurecollection.net": 50,
+    "goodsmile.info": 45,
+    "goodsmile.com": 45,
+    "goodsmileshop.com": 45,
+    "amiami.com": 40,
+    "amiami.jp": 40,
+    "1999.co.jp": 35,
+    "mandarake.co.jp": 35,
+    "hlj.com": 30,
+    "kotobukiya.co.jp": 30,
+    "figure.co.kr": 25,
+    "ruriweb.com": 15,
+}
+
+NOISE_DOMAINS = {
+    "pinterest.com",
+    "pinterest.co.kr",
+    "instagram.com",
+    "tiktok.com",
+    "facebook.com",
+    "aliexpress.com",
+    "ko.aliexpress.com",
+    "temu.com",
+    "youtube.com",
+}
+
+
+def infer_goods_type(title: str) -> str:
+    t = title.lower()
+    if any(k in t for k in ("nendoroid doll", "ねんどろいどどーる", "넨도로이드 돌", "넨도로이드돌")):
+        return "넨도로이드"
+    if any(k in t for k in ("nendoroid", "ねんどろいど", "넨도로이드", "넨도")):
+        return "넨도로이드"
+    if any(k in t for k in ("acrylic", "アクスタ", "아크릴")):
+        return "아크릴"
+    if any(k in t for k in ("plush", "nuigurumi", "ぬいぐるみ", "누이")):
+        return "누이"
+    if any(
+        k in t
+        for k in (
+            "prize",
+            "luminasta",
+            "bicute",
+            "coreful",
+            "amp+",
+            "spm",
+            "relax time",
+            "trio-try-it",
+            "banpresto",
+            "taito",
+            "sega",
+            "furyu",
+            "pop up parade",
+            "경품",
+        )
+    ):
+        return "경품피규어"
+    if any(
+        k in t
+        for k in (
+            "scale",
+            "1/7",
+            "1/8",
+            "1/6",
+            "1/4",
+            "1/5",
+            "스케일",
+            "caworks",
+            "plum",
+            "alter",
+            "max factory",
+        )
+    ):
+        return "스케일피규어"
+    return "기타"
+
+
+def infer_major_category(item_type: str) -> str:
+    if item_type in ("스케일피규어", "경품피규어", "넨도로이드"):
+        return "피규어"
+    if item_type in ("아크릴", "캔뱃지", "키링", "브로마이드+포스터", "카드지갑"):
+        return "소형·지류 굿즈"
+    if item_type in ("책", "블루레이", "음악 앨범"):
+        return "서적·미디어"
+    if item_type in ("누이", "옷"):
+        return "인형·의류·기타"
+    return "피규어"
+
+
+def _normalize_domain(url: str) -> str:
+    host = urlparse(url).netloc.lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def _domain_weight(domain: str) -> int:
+    for noise in NOISE_DOMAINS:
+        if domain == noise or domain.endswith("." + noise):
+            return -100
+    for trusted, weight in TRUSTED_DOMAINS.items():
+        if domain == trusted or domain.endswith("." + trusted):
+            return weight
+    return 0
+
+
+def _compress_under_limit(image_path: Path, max_bytes: int = 480_000) -> bytes:
+    with Image.open(image_path) as img:
+        rgb = img.convert("RGB")
+        rgb.thumbnail((1024, 1024))
+        for quality in (90, 80, 70, 55):
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=quality)
+            data = buf.getvalue()
+            if len(data) <= max_bytes:
+                return data
+        rgb.thumbnail((640, 640))
+        buf = io.BytesIO()
+        rgb.save(buf, format="JPEG", quality=60)
+        return buf.getvalue()
+
+
+class SearchProvider(ABC):
+    name: str
+
+    @abstractmethod
+    def search(self, image_path: Path, top_k: int = 3) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
+
+class SerpApiLensProvider(SearchProvider):
+    name = "serpapi"
+
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+
+    def search(self, image_path: Path, top_k: int = 3) -> list[dict[str, Any]]:
+        img_bytes = _compress_under_limit(image_path)
+        upload_resp = requests.post(
+            "https://serpapi.com/image",
+            files={"image": (image_path.name, img_bytes, "image/jpeg")},
+            data={"api_key": self.api_key},
+            timeout=30,
+        )
+        upload_resp.raise_for_status()
+        image_id = upload_resp.json()["image_id"]
+
+        search_resp = requests.get(
+            "https://serpapi.com/search",
+            params={
+                "engine": "google_lens",
+                "image_id": image_id,
+                "api_key": self.api_key,
+                "hl": "en",
+            },
+            timeout=30,
+        )
+        search_resp.raise_for_status()
+        raw_matches = search_resp.json().get("visual_matches", [])
+
+        candidates: list[dict[str, Any]] = []
+        for idx, m in enumerate(raw_matches):
+            url = (m.get("link") or "").strip()
+            title = (m.get("title") or "").strip()
+            if not url or not title:
+                continue
+            domain = _normalize_domain(url)
+            score = float(max(1, 30 - idx) + _domain_weight(domain))
+            if score < 0:
+                continue
+            candidates.append(
+                {
+                    "title": title,
+                    "url": url,
+                    "source_domain": domain,
+                    "thumbnail": m.get("thumbnail"),
+                    "score": score,
+                    "inferred_type": infer_goods_type(title),
+                    "character_ko": "",
+                    "series_ko": "",
+                }
+            )
+
+        seen_urls: set[str] = set()
+        seen_titles: set[str] = set()
+        ranked: list[dict[str, Any]] = []
+        for c in sorted(candidates, key=lambda x: x["score"], reverse=True):
+            clean_url = c["url"].split("?")[0].rstrip("/")
+            norm_title = re.sub(
+                r"[^a-z0-9가-힣ぁ-んァ-ヶ一-龥]+", "", c["title"].lower()
+            )[:40]
+            if clean_url in seen_urls or (norm_title and norm_title in seen_titles):
+                continue
+            seen_urls.add(clean_url)
+            if norm_title:
+                seen_titles.add(norm_title)
+            ranked.append(c)
+            if len(ranked) >= top_k:
+                break
+        return ranked
+
+
+class GeminiGroundingProvider(SearchProvider):
+    name = "gemini"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gemini-3.8-flash",
+        thinking_level: str = "low",
+    ):
+        from google import genai
+
+        self.client = genai.Client(api_key=api_key)
+        self.model = model
+        self.thinking_level = thinking_level
+
+    def search(self, image_path: Path, top_k: int = 3) -> list[dict[str, Any]]:
+        img_bytes = _compress_under_limit(image_path, max_bytes=1_500_000)
+        b64_img = base64.b64encode(img_bytes).decode("utf-8")
+
+        prompt = (
+            "이 이미지 속 애니메이션 피규어(또는 굿즈)를 식별하고 Google Search로 빠르게 검증해.\n"
+            "비용과 속도를 위해 Google Search는 1회(최대 1~2개 핵심 쿼리)만 실행하고, 추가 재검색 루프를 돌리지 마.\n"
+            f"가장 일치하는 실제 공식 제품 후보 최대 {top_k}개를 아래 JSON 배열 형식으로만 답해. 다른 설명은 쓰지 마:\n"
+            '[{"title": "정확한 제품 풀네임(제조사/라인업 포함)", "character_ko": "한국어 캐릭터명(예: 메구밍)", '
+            '"series_ko": "한국어 작품명(예: 이 멋진 세계에 축복을!)", '
+            '"category": "넨도로이드|스케일피규어|경품피규어|아크릴|누이|기타", '
+            '"url": "참고 URL(없으면 빈 문자열)"}]'
+        )
+
+        interaction = self.client.interactions.create(
+            model=self.model,
+            input=[
+                {"type": "text", "text": prompt},
+                {"type": "image", "data": b64_img, "mime_type": "image/jpeg"},
+            ],
+            tools=[{"type": "google_search"}],
+            generation_config={"thinking_level": self.thinking_level},
+        )
+
+        citations: list[str] = []
+        for step in getattr(interaction, "steps", []) or []:
+            if getattr(step, "type", None) == "model_output":
+                for block in getattr(step, "content", []) or []:
+                    for ann in getattr(block, "annotations", []) or []:
+                        if getattr(ann, "type", None) == "url_citation" and getattr(
+                            ann, "url", None
+                        ):
+                            citations.append(ann.url)
+
+        raw_text = (interaction.output_text or "").strip()
+        json_match = re.search(r"\[.*\]", raw_text, flags=re.DOTALL)
+        parsed = json.loads(json_match.group(0)) if json_match else []
+
+        results: list[dict[str, Any]] = []
+        for idx, item in enumerate(parsed[:top_k]):
+            url = (item.get("url") or "").strip()
+            if not url and idx < len(citations):
+                url = citations[idx]
+            title = (item.get("title") or "").strip()
+            inferred_type = (item.get("category") or "").strip() or infer_goods_type(
+                title
+            )
+            results.append(
+                {
+                    "title": title,
+                    "url": url,
+                    "source_domain": _normalize_domain(url) if url else "gemini",
+                    "thumbnail": None,
+                    "score": float(100 - idx * 10),
+                    "inferred_type": inferred_type,
+                    "character_ko": (item.get("character_ko") or "").strip(),
+                    "series_ko": (item.get("series_ko") or "").strip(),
+                }
+            )
+        return results
