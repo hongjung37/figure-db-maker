@@ -6,6 +6,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useFigures, useIgnoredPairs, useSettings, useTones } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
+import { picturesFirst } from '@/lib/cover';
 import { CATEGORY_LABEL, dateLabel, STATUS_LABEL, STATUSES, won, type Category, type Status } from '@/lib/domain';
 import { findDuplicates, pairKey, type DupGroup } from '@/lib/duplicates';
 import { FACETS, filterFigures, parseQuery, sortFigures, stringifyQuery, type Facet, type Query, type SortKey } from '@/lib/query';
@@ -198,11 +199,11 @@ function AlbumHead({ items, tone }: { items: FigureView[]; tone: number }) {
   const mine = items.filter((f) => f.status === 'owned');
   const days = mine.flatMap((f) => f.purchaseDate ?? []).sort();
   const span = days.length ? [...new Set([days[0], days.at(-1)!].map((d) => `${Number(d.slice(0, 4))}년 ${Number(d.slice(5, 7))}월`))].join('부터 ') : '';
-  const shown = [...mine, ...items.filter((f) => f.status !== 'owned')].slice(0, 5);
+  const shown = picturesFirst([...mine, ...items.filter((f) => f.status !== 'owned')]).slice(0, 5);
   return (
     <header className="flex flex-wrap items-end gap-x-9 gap-y-5">
       <div className="flex pr-2">
-        {shown.map((f, i) => <span key={f.id} className={clsx('relative block w-[clamp(120px,15vw,210px)] shrink-0', i > 0 && '-ml-[clamp(84px,10.5vw,147px)]')} style={{ zIndex: 9 - i }}><Cover figure={f} tone={tone} title={i === 0} className={i > 0 ? 'brightness-90' : ''} /></span>)}
+        {shown.map((f, i) => <span key={f.id} className={clsx('relative block w-[clamp(120px,15vw,210px)] shrink-0', i > 0 && '-ml-[clamp(84px,10.5vw,147px)]')} style={{ zIndex: 9 - i }}><Cover figure={f} tone={tone} behind={i > 0} className={i > 0 ? 'brightness-90' : ''} /></span>)}
       </div>
       <div className="min-w-0 flex-1 basis-[260px]">
         <p className="text-[13.5px] text-ink2">작품</p>

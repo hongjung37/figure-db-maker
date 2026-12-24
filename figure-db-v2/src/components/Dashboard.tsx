@@ -9,6 +9,7 @@ import { useCabinets, useFigures, useSettings, useTones } from '@/client/data';
 import { useUi } from '@/client/ui-state';
 import { addMonths, dateLabel, displayName, PAYMENT_LABEL, todayISO, won, type FigureView } from '@/lib/domain';
 import { findDuplicates } from '@/lib/duplicates';
+import { picturesFirst } from '@/lib/cover';
 import { computeStats, monthlyTimeline, type Bucket } from '@/lib/stats';
 import { cabinetSize, CabinetView } from './CabinetView';
 import { CoverRow } from './collection/Gallery';
@@ -147,12 +148,12 @@ function Albums({ figures, works, tone }: { figures: FigureView[]; works: Bucket
       <h2 className="text-[20px]">작품</h2>
       <ul className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-x-8 gap-y-6">
         {(all ? works : works.slice(0, FEW)).map((w) => {
-          const mine = figures.filter((f) => f.status === 'owned' && f.series === w.key);
+          const mine = picturesFirst(figures.filter((f) => f.status === 'owned' && f.series === w.key));
           return (
             <li key={w.key}>
               <Link href={`/collection?status=owned&series=${encodeURIComponent(w.key || '-')}`} className="group flex items-center gap-5">
                 <span className="flex w-[196px] shrink-0">
-                  {mine.slice(0, 4).map((f, i) => <span key={f.id} className={clsx('relative block w-[112px] shrink-0 transition-transform duration-200', i > 0 && '-ml-[84px] group-hover:translate-x-1')} style={{ zIndex: 5 - i }}><Cover figure={f} tone={tone(f.series)} title={i === 0} /></span>)}
+                  {mine.slice(0, 4).map((f, i) => <span key={f.id} className={clsx('relative block w-[112px] shrink-0 transition-transform duration-200', i > 0 && '-ml-[84px] group-hover:translate-x-1')} style={{ zIndex: 5 - i }}><Cover figure={f} tone={tone(f.series)} behind={i > 0} /></span>)}
                 </span>
                 <span className="min-w-0">
                   <b className={clsx('block text-[16px] font-bold leading-snug tracking-[-0.02em] group-hover:underline group-hover:underline-offset-4', !w.key && 'text-ink3')}>{w.label}</b>

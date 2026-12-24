@@ -187,6 +187,63 @@
     white-space: nowrap;
     color: color-mix(in oklab, var(--sleeve), white 26%);
   }
+  /* 글자 표지. 사진이 없는 피규어는 이름이 주인공이다. 짜임과 크기는 lib/lettering.ts가 정한다 */
+  .letters {
+    --ground: color-mix(in oklab, var(--sleeve), black 10%);
+    --type: color-mix(in oklab, var(--band), white 35%);
+    --tone: color-mix(in oklab, var(--ground), var(--type) 13%);
+    position: absolute;
+    inset: 0 0 0 12cqw;
+    overflow: hidden;
+    background: var(--ground);
+    color: var(--type);
+    /* 한글과 로마자는 SUIT, 가나와 한자는 일본어 글꼴 */
+    font-family: 'SUIT', 'Hiragino Sans', 'Yu Gothic', 'Noto Sans JP', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+    font-weight: 900;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    white-space: pre;
+    /* 겹쳐 세웠을 때 같은 색끼리도 한 장씩 갈라져 보이게 */
+    box-shadow: inset -1px 0 rgb(255 255 255 / 0.12);
+  }
+  .letters[data-ground='deep'] { --ground: color-mix(in oklab, var(--sleeve), black 42%); }
+  .letters[data-ground='paper'] { --ground: color-mix(in oklab, var(--band), var(--sleeve) 26%); --type: color-mix(in oklab, var(--sleeve), black 45%); }
+  .letters-full { display: none; position: absolute; inset: 0; }
+  .letters-mono { display: grid; position: absolute; inset: 0; place-items: center; }
+  /* 이름이 읽히는 크기부터 이름을, 그보다 작으면 첫 글자만 */
+  @container (min-width: 100px) {
+    .letters-full { display: block; }
+    .letters-mono { display: none; }
+  }
+  .letters-name { position: absolute; left: 5cqw; bottom: 17cqw; }
+  .letters[data-side] .letters-name { left: auto; right: 5cqw; text-align: right; }
+  .letters:is([data-layout='head'], [data-layout='tower'], [data-layout='echo']) .letters-name { top: 5cqw; bottom: auto; }
+  .letters[data-layout='tower'] .letters-name { text-align: center; }
+  .letters-tone { color: var(--tone); }
+  .letters-tone b { font-weight: inherit; color: var(--type); }
+  .letters-ghost { position: absolute; right: -12cqw; top: -20cqw; font-size: 112cqw; color: var(--tone); }
+  .letters[data-side] .letters-ghost { right: auto; left: -12cqw; }
+  .letters-disc {
+    position: absolute;
+    right: -20cqw;
+    top: -20cqw;
+    width: 84cqw;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    /* 가운데 종이는 그 위에 겹친 글자가 읽히도록 바탕에 가깝게 둔다 */
+    background:
+      radial-gradient(circle, var(--ground) 0 3%, color-mix(in oklab, var(--ground), var(--type) 30%) 3.4% 16%, transparent 16.4%),
+      repeating-radial-gradient(circle, color-mix(in oklab, var(--ground), black 30%) 0 1.4cqw, color-mix(in oklab, var(--ground), black 20%) 1.6cqw 1.9cqw);
+  }
+  .letters[data-side] .letters-disc { right: auto; left: -20cqw; }
+  .letters[data-ground='paper'] .letters-disc {
+    background:
+      radial-gradient(circle, var(--ground) 0 3%, color-mix(in oklab, var(--ground), white 45%) 3.4% 16%, transparent 16.4%),
+      repeating-radial-gradient(circle, color-mix(in oklab, var(--ground), var(--sleeve) 22%) 0 1.4cqw, color-mix(in oklab, var(--ground), var(--sleeve) 12%) 1.6cqw 1.9cqw);
+  }
+  .letters-credit { display: none; position: absolute; left: 5.4cqw; bottom: 5cqw; max-width: 44cqw; overflow: hidden; text-overflow: ellipsis; font-size: 5.4cqw; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; opacity: 0.85; }
+  @container (min-width: 150px) { .letters-credit { display: block; } }
+
   .cover-obi {
     position: absolute;
     inset: 0 auto 0 0;

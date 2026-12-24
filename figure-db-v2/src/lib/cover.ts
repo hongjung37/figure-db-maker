@@ -4,7 +4,7 @@ import { isCutout, type Figure } from './domain';
 /** 재킷 색의 수. globals.css의 --cover-1 … --cover-7과 맞춘다. 0번은 작품을 적지 않은 것이 쓴다 */
 export const COVERS = 7;
 
-function hash(s: string): number {
+export function hash(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h ^ (h >>> 13)) >>> 0;
@@ -67,6 +67,11 @@ export function obiOf(title: string): Obi {
 }
 
 type Shape = Pick<Figure, 'image' | 'imageW' | 'imageH' | 'art' | 'category'>;
+
+/** 사진이나 그림이 있는지. 없으면 재킷은 글자 표지가 된다 */
+export const hasPicture = (f: Pick<Figure, 'image' | 'art'>) => !!(f.image || f.art);
+/** 여러 장 가운데 몇 장만 보일 때 사진이 있는 것을 앞세운다. 나머지 순서는 그대로 둔다 */
+export const picturesFirst = <T extends Pick<Figure, 'image' | 'art'>>(list: T[]): T[] => [...list.filter(hasPicture), ...list.filter((f) => !hasPicture(f))];
 
 /** 그림의 가로/세로. 크기를 모르는 것은 분류별 빈 그림의 비율로 본다 */
 export function aspectOf(f: Shape): number {

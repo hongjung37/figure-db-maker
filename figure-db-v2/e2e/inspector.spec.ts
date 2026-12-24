@@ -9,7 +9,10 @@ test('고르면 옆에 펼치고, 목록에서 계속 고르고, 거기서 고�
   await page.goto(`/collection?q=${encodeURIComponent(tag)}&sort=character:asc`);
   const main = page.getByRole('main');
   const panel = page.getByRole('complementary', { name: '고른 피규어' });
-  const cover = (name: string) => main.getByRole('button').filter({ has: page.getByAltText(name) });
+  const cover = (name: string) => main.getByRole('button').filter({ has: page.getByRole('img', { name, exact: true }) });
+  // 사진이 없으면 그림 대신 이름을 적은 표지다
+  await expect(cover(`${tag}가`).locator('img')).toHaveCount(0);
+  await expect(cover(`${tag}가`).locator('.letters-name')).toBeVisible();
   await cover(`${tag}가`).click();
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText(`${tag}가`);
   // 창이 아니라서 목록을 그대로 누를 수 있다

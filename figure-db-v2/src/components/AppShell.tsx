@@ -9,6 +9,7 @@ import { dialogOpen, isTyping } from '@/client/history';
 import { SHARED, useFigures, useTones } from '@/client/data';
 import { dismiss, useToasts } from '@/client/toast';
 import { UiProvider, useUi } from '@/client/ui-state';
+import { hasPicture, picturesFirst } from '@/lib/cover';
 import type { Cabinet, FigureView, SceneSummary } from '@/lib/domain';
 import type { Settings } from '@/lib/validate';
 import { CommandPalette } from './CommandPalette';
@@ -177,10 +178,12 @@ function Works() {
       <ul ref={list} className="min-h-0 overflow-y-auto px-4 pb-3">
         {works.map(([name, items]) => {
           const on = path === '/collection' && now === name;
+          const face = picturesFirst(items.filter((f) => f.status === 'owned').concat(items))[0];
           return (
             <li key={name}>
               <Link href={`/collection?series=${encodeURIComponent(name)}`} aria-current={on ? 'true' : undefined} className={clsx('flex min-h-11 items-center gap-2.5 rounded-ctl px-2 py-1 transition-colors', on ? 'bg-marksoft font-bold' : 'hover:bg-sunk')}>
-                <span className="w-9 shrink-0"><Cover figure={{ ...(items.find((f) => f.status === 'owned') ?? items[0]), status: undefined }} tone={tone(name)} title={false} /></span>
+                {/* 사진이 하나도 없는 작품은 작품 이름의 첫 글자를 쓴다 */}
+                <span aria-hidden className="w-9 shrink-0"><Cover figure={{ ...face, status: undefined, ...(!hasPicture(face) && { character: name }) }} tone={tone(name)} title={false} /></span>
                 <span className="min-w-0 flex-1 truncate text-[13.5px]">{name}</span>
                 <span className="num text-[12.5px] font-normal text-ink3">{items.length}</span>
               </Link>

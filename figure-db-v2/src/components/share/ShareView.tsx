@@ -2,7 +2,7 @@
 import { clsx } from 'clsx';
 import { LayoutGrid, ListMusic, Lock, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { assignCovers } from '@/lib/cover';
+import { assignCovers, picturesFirst } from '@/lib/cover';
 import { CATEGORY_LABEL, dateLabel, displayName, won } from '@/lib/domain';
 import { searchScore } from '@/lib/text';
 import type { PublicFigure, SharePayload } from '@/server/shares';
@@ -87,8 +87,9 @@ export function ShareView({ data }: { data: SharePayload }) {
 /** 아무것도 고르지 않았을 때의 재킷. 작품이 다른 넷을 골라 한 장으로 붙인다 */
 function Jacket({ figures, tone }: { figures: PublicFigure[]; tone: (s: string) => number }) {
   const seen = new Set<string>();
-  const first = figures.filter((f) => !seen.has(f.series) && seen.add(f.series));
-  const four = [...first, ...figures.filter((f) => !first.includes(f))].slice(0, 4);
+  const all = picturesFirst(figures);
+  const first = all.filter((f) => !seen.has(f.series) && seen.add(f.series));
+  const four = [...first, ...all.filter((f) => !first.includes(f))].slice(0, 4);
   if (!four.length) return null;
   return (
     <div className={clsx('grid shadow-[0_18px_40px_-20px_rgb(0_0_0/.6)]', four.length > 1 && 'grid-cols-2')}>
