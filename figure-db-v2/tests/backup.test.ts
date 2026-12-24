@@ -6,7 +6,7 @@ import { getTableColumns, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import yazl from 'yazl';
 import { BACKUP_VERSION, canonical, diffTables, parseBackup, rows, type BackupDoc, type TableName } from '@/lib/backup';
-import { isForeign } from '@/lib/origin';
+import { FOREIGN, isForeign, isKnownHost, refusal, UNKNOWN_HOST } from '@/lib/origin';
 import { listCabinets, savePlacements } from '@/server/cabinets';
 import { backupInfo, createBackup, deleteSaved, discardStaged, listSaved, openSaved, readZip, restoreStaged, reviewStaged, stageBackup } from '@/server/backup';
 import { openDb, type Db } from '@/server/db';
@@ -240,4 +240,17 @@ it('다른 사이트에서 온 요청을 가린다', () => {
   expect(h({ origin: 'https://evil.example' })).toBe(true);
   expect(h({ origin: 'null' })).toBe(true);
   expect(h({ 'sec-fetch-site': 'cross-site' })).toBe(true);
+});
+
+it('IP와 localhost, 허용한 이름으로 들어온 요청만 받는다', () => {
+  for (const host of ['127.0.0.1:3210', 'localhost:3210', 'LOCALHOST', '[::1]:3210', '192.168.0.7:3210']) expect(isKnownHost(host, ''), host).toBe(true);
+  for (const host of [null, '', 'evil.test', 'evil.test:3210', '127.0.0.1.evil.test', '127.0.0.1@evil.test', 'localhost.evil.test', '1.2.3.4.5', 'a b']) expect(isKnownHost(host, ''), String(host)).toBe(false);
+  expect(isKnownHost('my-pc:3210', 'other, My-PC')).toBe(true);
+  expect(isKnownHost('evil.test', 'other, My-PC,')).toBe(false);
+  // 이름을 속이면 Origin과 Host가 같아 출처 검사만으로는 걸리지 않는다
+  const spoofed = new Headers({ host: 'evil.test:3210', origin: 'http://evil.test:3210', 'sec-fetch-site': 'same-origin' });
+  expect(isForeign(spoofed)).toBe(false);
+  for (const m of ['GET', 'HEAD', 'POST']) expect(refusal(m, spoofed)).toBe(UNKNOWN_HOST);
+  const other = new Headers({ host: '127.0.0.1:3210', origin: 'https://evil.example' });
+  expect([refusal('GET', other), refusal('POST', other)]).toEqual([null, FOREIGN]);
 });

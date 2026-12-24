@@ -61,7 +61,7 @@ npm run smoke -- http://127.0.0.1:3211      # 반드시 시험용 데이터 폴�
 - **DB 파일은 바꿔치기할 수 없다.** 윈도우의 libSQL은 `close()` 뒤에도 프로세스가 끝날 때까지 파일을 놓지 않는다. 복원을 트랜잭션으로 하는 이유이고, 테스트 임시 폴더를 `tests/global-setup.ts`에서 지우는 이유다.
 - **vitest를 4로 낮추면** npm 10에서 설치가 깨진다.
 - **스키마를 바꾸면** `drizzle-kit`을 설치해 `npm run db:generate`로 마이그레이션을 만든다. 기존 SQL 파일은 고치지 않는다. **`src/lib/backup.ts`의 `rows`에도 같은 열을 `.default()`와 함께 더한다.** 빠뜨리면 `tests/backup.test.ts`가 실패한다.
-- **`proxy.ts`를 지나는 요청은 본문이 메모리에 쌓이고 `proxyClientMaxBodySize`에서 말없이 잘린다.** 그래서 `/api/backup/inspect`만 matcher에서 빼고 라우트가 `isForeign()`을 직접 부른다. matcher에서 경로를 더 뺄 때는 그 라우트에도 같은 검사를 넣는다.
+- **`proxy.ts`를 지나는 요청은 본문이 메모리에 쌓이고 `proxyClientMaxBodySize`에서 말없이 잘린다.** 그래서 `/api/backup/inspect`는 matcher에서 빼고 라우트가 `refusal()`을 직접 부른다. matcher에서 경로를 더 뺄 때는 그 라우트에도 같은 검사를 넣는다.
 - **`fetch`의 keepalive 본문은 64KB까지다.** `client/api.ts`가 큰 본문에서는 끈다.
 - **끌기는 손을 뗀 이벤트의 좌표로 판단한다.** 빠르게 끌면 마지막 `pointermove`가 아직 state에 없다.
 - **자동 저장은 `client/autosave.ts`의 `useAutosave`를 쓴다.** 저장 중에 되돌리는 경우까지 처리한다. 편집 화면은 목록을 통째로 저장하므로, 전에 읽어 둔 값으로 열거나 밖에서 바뀐 것을 모른 채 저장하면 그 변경이 지워진다. 새로 읽은 값으로 열고(`useScene`, `useFreshCabinets`), 열려 있는 동안 바뀐 것은 `rebase`로 받는다.
