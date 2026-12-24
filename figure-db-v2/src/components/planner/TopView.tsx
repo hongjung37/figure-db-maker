@@ -23,7 +23,7 @@ export function TopView({ cabinet, tierId, label, placements, dims, figures, iss
   return (
     <div className="mx-auto max-w-[680px] lg:mt-3 wide:mt-1 wide:max-w-none">
       <div className="mb-1.5 flex justify-between text-[13.5px]"><h3 className="font-sans! text-[13.5px] font-semibold! tracking-normal!">{label}</h3><span className="text-ink2">끌어서 앞뒤 위치를 맞춥니다</span></div>
-      <div ref={ref} className="relative w-full overflow-hidden border border-line2 bg-panel" style={{ aspectRatio: `${cabinet.width} / ${cabinet.depth}`, backgroundImage: 'linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px)', backgroundSize: `${(500 / cabinet.width).toFixed(3)}% ${(500 / cabinet.depth).toFixed(3)}%` }}>
+      <div ref={ref} className="relative w-full overflow-hidden border border-line2 bg-raise" style={{ aspectRatio: `${cabinet.width} / ${cabinet.depth}`, backgroundImage: 'linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px)', backgroundSize: `${(500 / cabinet.width).toFixed(3)}% ${(500 / cabinet.depth).toFixed(3)}%` }}>
         {Array.from({ length: tier.cells - 1 }, (_, i) => <i key={i} className="absolute inset-y-0 w-1 -translate-x-1/2 bg-[var(--edge)]" style={{ left: `${((i + 1) / tier.cells) * 100}%` }} />)}
         {here.map((o) => {
           const p = live?.figureId === o.figureId ? live : o;
@@ -55,7 +55,7 @@ export function TopView({ cabinet, tierId, label, placements, dims, figures, iss
                 start.current = null;
                 setLive(null);
               }}
-              className={clsx('absolute flex cursor-move touch-none items-center justify-center overflow-hidden rounded-[45%] border-2 text-[12.5px] font-semibold', bad ? 'border-red bg-redsoft text-red' : selected === o.figureId ? 'border-glassmark bg-glasssoft' : 'border-line2 bg-wall')}
+              className={clsx('absolute flex cursor-move touch-none items-center justify-center overflow-hidden rounded-[45%] border-2 text-[12.5px] font-semibold', bad ? 'border-red bg-redsoft text-red' : selected === o.figureId ? 'border-mark bg-marksoft' : 'border-line2 bg-sunk')}
               style={{ left: `${(p.x / cabinet.width) * 100}%`, bottom: `${(p.z / cabinet.depth) * 100}%`, width: `${(s.w / cabinet.width) * 100}%`, height: `${(s.d / cabinet.depth) * 100}%`, zIndex: selected === o.figureId ? 2 : 1 }}
             >
               <span className="truncate px-1">{displayName(f)}</span>

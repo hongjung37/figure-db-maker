@@ -64,9 +64,9 @@ function List({ boxes, img, figures, hover, onHover, onSelect, onCropAll, bulk }
       <div className="text-ink2">
         <h2 className="text-[19px] text-ink">박스가 없습니다</h2>
         {ai ? (
-          <p className="mt-2">AI 탐지기는 겹쳐 선 피규어도 찾습니다. 포스터나 책 표지는 대부분 걸러 내지만, 남은 그림에 생긴 박스는 지워 주세요. 탐지기는 <Link href="/transfer?tab=connect" className="font-semibold text-glass underline underline-offset-4">데이터 &gt; 연동</Link>에서 바꿉니다.</p>
+          <p className="mt-2">AI 탐지기는 겹쳐 선 피규어도 찾습니다. 포스터나 책 표지는 대부분 걸러 내지만, 남은 그림에 생긴 박스는 지워 주세요. 탐지기는 <Link href="/transfer?tab=connect" className="font-semibold text-accent underline underline-offset-4">데이터 &gt; 연동</Link>에서 바꿉니다.</p>
         ) : (
-          <p className="mt-2">자동 탐지는 배경이 단순한 사진에서 잘 듣습니다. 포스터나 책 앞에 여럿이 겹쳐 있으면 놓치기 쉬우니 직접 그리는 편이 빠릅니다. AI 탐지기는 <Link href="/transfer?tab=connect" className="font-semibold text-glass underline underline-offset-4">데이터 &gt; 연동</Link>에서 고릅니다.</p>
+          <p className="mt-2">자동 탐지는 배경이 단순한 사진에서 잘 듣습니다. 포스터나 책 앞에 여럿이 겹쳐 있으면 놓치기 쉬우니 직접 그리는 편이 빠릅니다. AI 탐지기는 <Link href="/transfer?tab=connect" className="font-semibold text-accent underline underline-offset-4">데이터 &gt; 연동</Link>에서 고릅니다.</p>
         )}
       </div>
     );
@@ -81,7 +81,7 @@ function List({ boxes, img, figures, hover, onHover, onSelect, onCropAll, bulk }
           const f = b.figureId ? byId.get(b.figureId) : null;
           return (
             <li key={b.id} className="border-b border-line">
-              <button type="button" onClick={() => onSelect(b.id)} onPointerEnter={() => onHover(b.id)} onPointerLeave={() => onHover(null)} className={clsx('flex min-h-14 w-full items-center gap-3 px-1.5 py-1 text-left', hover === b.id ? 'bg-glasssoft' : 'hover:bg-sunk')}>
+              <button type="button" onClick={() => onSelect(b.id)} onPointerEnter={() => onHover(b.id)} onPointerLeave={() => onHover(null)} className={clsx('flex min-h-14 w-full items-center gap-3 px-1.5 py-1 text-left', hover === b.id ? 'bg-marksoft' : 'hover:bg-sunk')}>
                 <CropCanvas img={img} box={b} side={96} className="h-12 w-12 rounded-[3px] object-contain" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{f ? displayName(f) : b.label || '이름 없는 박스'}</span>
@@ -154,7 +154,7 @@ function One({ box, img, figures, sceneId, onSelect, onPatch, onRemove, onLink, 
           <Button size="sm" icon={ImageDown} disabled={!!busy} onClick={() => void crop(false)} className="w-full">{busy === 'crop' ? '저장 중' : '썸네일로 저장'}</Button>
           <Button size="sm" icon={Eraser} disabled={!!busy} onClick={() => void crop(true)} className="w-full">{busy === 'cut' ? '지우는 중' : '배경 지우고 저장'}</Button>
           <p className="num text-[12.5px] leading-snug text-ink2">{Math.round(box.w)}×{Math.round(box.h)}px{box.source === 'auto' && box.confidence != null && <><br />자동 탐지, 확신 {Math.round(box.confidence * 100)}%</>}</p>
-          {box.crop && <p className="text-[12.5px] font-semibold text-glass">썸네일 저장됨</p>}
+          {box.crop && <p className="text-[12.5px] font-semibold text-accent">썸네일 저장됨</p>}
         </div>
       </div>
       {f ? (

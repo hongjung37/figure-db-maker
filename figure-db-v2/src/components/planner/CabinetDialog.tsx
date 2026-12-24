@@ -107,7 +107,7 @@ export function CabinetDialog({ cabinet, onClose, onSaved }: { cabinet?: Cabinet
             {lost > 0 && <p className="mt-2 text-[14px] font-semibold text-amber">지운 층에 있던 피규어 {lost}개는 미배치로 돌아갑니다</p>}
           </div>
         </div>
-        <div className="flex items-start justify-center rounded-ctl bg-wall p-6">
+        <div className="flex items-start justify-center rounded-ctl bg-sunk p-6">
           {preview ? <div className="w-full" style={{ maxWidth: `min(100%, ${(520 * preview.width) / preview.tiers.reduce((n, t) => n + t.height + 2, 6)}px)` }}><CabinetView cabinet={preview} figures={new Map(figures.map((f) => [f.id, f]))} /></div> : <p className="py-16 text-ink2">크기를 넣으면 미리 보여 줍니다</p>}
         </div>
       </div>

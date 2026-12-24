@@ -115,11 +115,11 @@ export function FigureTable({ list, all, sorts, onSort, options }: { list: Figur
           <p className="text-ink2">칸을 누르면 바로 고칠 수 있습니다. 머리글을 누르면 정렬되고, Shift를 누른 채 누르면 기준이 더해집니다.</p>
         )}
       </div>
-      <div className="-mx-4 max-h-[calc(100dvh-130px)] overflow-auto border-y border-line bg-panel lg:mx-0 lg:border-x">
+      <div className="-mx-4 max-h-[calc(100dvh-130px)] overflow-auto border-y border-line bg-raise lg:mx-0 lg:border-x">
         <table className="w-full border-separate border-spacing-0 text-[14px]" style={{ tableLayout: 'fixed', minWidth: COLS.reduce((n, c) => n + c.w, 140) }}>
           <colgroup><col style={{ width: 44 }} /><col style={{ width: 52 }} />{COLS.map((c) => <col key={c.key} style={{ width: c.w }} />)}<col style={{ width: 44 }} /></colgroup>
           <thead>
-            <tr className="[&>th:nth-child(-n+3)]:z-20! [&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th:nth-child(1)]:left-0 [&>th:nth-child(2)]:left-[44px] [&>th:nth-child(3)]:left-[96px] [&>th:nth-child(3)]:border-r [&>th]:border-b [&>th]:border-line2 [&>th]:bg-panel">
+            <tr className="[&>th:nth-child(-n+3)]:z-20! [&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th:nth-child(1)]:left-0 [&>th:nth-child(2)]:left-[44px] [&>th:nth-child(3)]:left-[96px] [&>th:nth-child(3)]:border-r [&>th]:border-b [&>th]:border-line2 [&>th]:bg-raise">
               <th className="pl-3 text-left"><Checkbox hideLabel label="모두 선택" checked={chosen.length === all.length && all.length > 0} indeterminate={chosen.length > 0} onChange={(v) => setPicked(v ? new Set(all.map((f) => f.id)) : new Set())} /></th>
               <th><span className="sr-only">사진</span></th>
               {COLS.map((c) => {
@@ -127,7 +127,7 @@ export function FigureTable({ list, all, sorts, onSort, options }: { list: Figur
                 const s = sorts[i];
                 return (
                   <th key={c.key} scope="col" aria-sort={s ? (s.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className="p-0">
-                    <button type="button" onClick={(e) => onSort(toggleSort(sorts, c.key as SortKey, e.shiftKey))} className={clsx('flex h-11 w-full items-center gap-1 px-2.5 text-[13px] font-semibold hover:bg-wall', RIGHT.has(c.type) && 'justify-end', s ? 'text-glass' : 'text-ink2')}>
+                    <button type="button" onClick={(e) => onSort(toggleSort(sorts, c.key as SortKey, e.shiftKey))} className={clsx('flex h-11 w-full items-center gap-1 px-2.5 text-[13px] font-semibold hover:bg-sunk', RIGHT.has(c.type) && 'justify-end', s ? 'text-accent' : 'text-ink2')}>
                       {c.label}
                       {s && (s.dir === 'asc' ? <ArrowUp size={14} aria-hidden /> : <ArrowDown size={14} aria-hidden />)}
                       {s && sorts.length > 1 && <span className="num text-[11px]">{i + 1}</span>}
@@ -140,7 +140,7 @@ export function FigureTable({ list, all, sorts, onSort, options }: { list: Figur
           </thead>
           <tbody>
             {list.map((f, ri) => (
-              <tr key={f.id} className={clsx('group [&>td:nth-child(-n+3)]:sticky [&>td:nth-child(-n+3)]:z-[5] [&>td:nth-child(1)]:left-0 [&>td:nth-child(2)]:left-[44px] [&>td:nth-child(3)]:left-[96px] [&>td:nth-child(3)]:border-r [&>td]:border-b [&>td]:border-line', picked.has(f.id) ? '[&>td]:bg-glasssoft' : '[&>td]:bg-panel hover:[&>td]:bg-wall')}>
+              <tr key={f.id} className={clsx('group [&>td:nth-child(-n+3)]:sticky [&>td:nth-child(-n+3)]:z-[5] [&>td:nth-child(1)]:left-0 [&>td:nth-child(2)]:left-[44px] [&>td:nth-child(3)]:left-[96px] [&>td:nth-child(3)]:border-r [&>td]:border-b [&>td]:border-line', picked.has(f.id) ? '[&>td]:bg-marksoft' : '[&>td]:bg-raise hover:[&>td]:bg-sunk')}>
                 <td className="pl-3">
                   <Checkbox hideLabel label={`${displayName(f)} 선택`} checked={picked.has(f.id)} onChange={(v) => toggle(ri, v, (window.event as MouseEvent | undefined)?.shiftKey ?? false)} />
                 </td>
@@ -209,7 +209,7 @@ function Editor({ col, figure, right, onSave, onStop, onMove, options }: { col: 
   };
   const common = {
     'aria-label': col.label,
-    className: clsx('h-12 w-full bg-panel px-2.5 outline-2 -outline-offset-2 outline-glassmark', right && 'num text-right'),
+    className: clsx('h-12 w-full bg-raise px-2.5 outline-2 -outline-offset-2 outline-mark', right && 'num text-right'),
     onBlur: () => {
       // 잘못된 값으로 벗어나면 원래 값으로 돌린다
       commit();

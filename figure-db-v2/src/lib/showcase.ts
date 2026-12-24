@@ -21,8 +21,8 @@ export interface ShowOptions {
 
 export const FORMATS = { portrait: { w: 1080, h: 1350, label: '세로 4:5' }, square: { w: 1080, h: 1080, label: '정사각' }, landscape: { w: 1600, h: 900, label: '가로 16:9' } } as const;
 const THEME = {
-  day: { wall: '#e6ecea', case0: '#fbfdfc', case1: '#d5e1dd', ink: '#17211e', ink2: '#55655f', shelf0: '#effaf6', shelf1: '#8dbbae', frame: '#39443f', glow: 0.95, glowColor: '#ffffff', shadow: 0.2, line: '#b9c5c1' },
-  night: { wall: '#131a18', case0: '#4d5d58', case1: '#212d2a', ink: '#f1ece0', ink2: '#a9b8b3', shelf0: '#d9f2ea', shelf1: '#5f8c80', frame: '#0b100f', glow: 0.5, glowColor: '#fff3d6', shadow: 0.42, line: '#40504b' },
+  day: { wall: '#eef2f6', case0: '#fbfcfe', case1: '#d6e0e9', ink: '#012b55', ink2: '#48607a', shelf0: '#f1f7fb', shelf1: '#92b0c5', frame: '#33414f', glow: 0.95, glowColor: '#ffffff', shadow: 0.2, line: '#cbd5e1' },
+  night: { wall: '#0b111a', case0: '#475768', case1: '#1c2733', ink: '#eef2f6', ink2: '#a9bbcd', shelf0: '#dcebf5', shelf1: '#64829a', frame: '#070b11', glow: 0.5, glowColor: '#fff3d6', shadow: 0.42, line: '#37475a' },
 };
 
 export const xml = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

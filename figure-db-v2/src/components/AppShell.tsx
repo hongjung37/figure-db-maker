@@ -3,16 +3,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { Database, Home, LayoutGrid, Moon, Plus, Rows3, ScanSearch, Search, Share2, Sun, X } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dialogOpen, isTyping } from '@/client/history';
-import { SHARED } from '@/client/data';
+import { SHARED, useFigures, useTones } from '@/client/data';
 import { dismiss, useToasts } from '@/client/toast';
 import { UiProvider, useUi } from '@/client/ui-state';
 import type { Cabinet, FigureView, SceneSummary } from '@/lib/domain';
 import type { Settings } from '@/lib/validate';
 import { CommandPalette } from './CommandPalette';
+import { Cover } from './Cover';
 import { FigureSheet } from './FigureSheet';
+import { Inspector } from './Inspector';
 import { Button, IconButton } from './ui';
 
 export const NAV = [
@@ -63,7 +65,7 @@ export function Toasts() {
         <div key={t.id} className={clsx('flex items-center gap-3 rounded-ctl py-2 pl-4 pr-2 text-[14px] font-semibold shadow-[0_8px_24px_rgb(var(--shade)/.35)]', t.tone === 'error' ? 'bg-[#b92f2d] text-white' : 'bg-btn text-btnink')} style={{ animation: 'pop-in .18s' }}>
           <span className="py-1">{t.text}</span>
           {t.action && (
-            <button type="button" className="min-h-8 rounded-[3px] px-2 underline underline-offset-4 hover:opacity-80" onClick={() => { t.action!.run(); dismiss(t.id); }}>
+            <button type="button" className="min-h-8 rounded-[2px] px-2 underline underline-offset-4 hover:opacity-80" onClick={() => { t.action!.run(); dismiss(t.id); }}>
               {t.action.label}
             </button>
           )}
@@ -96,35 +98,47 @@ function Shell({ children }: { children: ReactNode }) {
   const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
   return (
     <>
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:bg-panel focus:p-3">본문으로 건너뛰기</a>
-      <header className="sticky top-0 z-50 border-b border-line bg-wall">
-        <div className="page flex h-14 items-center gap-2 px-4 lg:px-8">
-          <Link href="/" className="mr-3 shrink-0 font-display text-[19px] font-bold tracking-tight">Figure-DB</Link>
-          <nav aria-label="주 메뉴" className="hidden h-full md:flex">
-            {NAV.slice(1).map((n) => (
-              <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined} className={clsx('relative flex h-full items-center whitespace-nowrap px-3 text-[14.5px] font-semibold transition-colors', active(n.href) ? 'text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:bg-glassmark' : 'text-ink2 hover:text-ink')}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:bg-raise focus:p-3">본문으로 건너뛰기</a>
+      <div className="lg:flex">
+        <div className="sticky top-0 z-40 hidden h-dvh w-[232px] shrink-0 flex-col border-r border-line bg-panel lg:flex">
+          <div className="space-y-2.5 px-4 pb-4 pt-6">
+            <Link href="/" className="mb-4 block px-2 text-[21px] font-extrabold tracking-[-0.04em]">Figure-DB</Link>
+            <button type="button" onClick={() => setPalette(true)} className="flex min-h-[38px] w-full items-center gap-2 rounded-ctl border border-line2 bg-raise px-3 text-[14px] text-ink3 hover:border-ink3">
+              <Search size={16} aria-hidden /> 찾기
+              <kbd className="ml-auto font-sans text-[12px]">Ctrl K</kbd>
+            </button>
+            <Button variant="solid" icon={Plus} className="w-full" onClick={() => openNew()}>피규어 추가</Button>
+          </div>
+          <nav aria-label="주 메뉴" className="px-4">
+            {NAV.map((n) => (
+              <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined} className={clsx('flex min-h-10 items-center gap-3 rounded-ctl px-2.5 text-[14.5px] transition-colors', active(n.href) ? 'bg-marksoft font-bold text-ink' : 'text-ink2 hover:bg-sunk hover:text-ink')}>
+                <n.icon size={18} strokeWidth={active(n.href) ? 2.2 : 1.8} aria-hidden />
                 {n.label}
               </Link>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-1.5">
-            <button type="button" onClick={() => setPalette(true)} className="hidden min-h-[38px] w-56 items-center gap-2 rounded-ctl border border-line2 bg-panel px-3 text-[14px] text-ink3 hover:border-ink3 lg:flex">
-              <Search size={16} aria-hidden /> 찾기
-              <kbd className="ml-auto font-sans text-[12px]">Ctrl K</kbd>
-            </button>
-            <IconButton label="찾기" icon={Search} className="lg:hidden" onClick={() => setPalette(true)} />
-            <ThemeButton />
-            <Button variant="solid" icon={Plus} onClick={() => openNew()} aria-label="피규어 추가">
-              <span className="hidden sm:inline">피규어 추가</span>
-            </Button>
-          </div>
+          <Suspense><Works /></Suspense>
+          <div className="mt-auto flex items-center justify-between border-t border-line px-4 py-2 pl-6.5 text-[13px] text-ink3">화면 밝기<ThemeButton /></div>
         </div>
-      </header>
-      <main id="main" className="page px-4 pb-28 pt-7 md:pb-16 lg:px-8">{children}</main>
-      <nav aria-label="주 메뉴" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-6 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
+        <div className="min-w-0 flex-1">
+          <header className="sticky top-0 z-50 border-b border-line bg-wall lg:hidden">
+            <div className="flex h-14 items-center gap-1.5 px-4">
+              <Link href="/" className="mr-auto shrink-0 text-[20px] font-extrabold tracking-[-0.04em]">Figure-DB</Link>
+              <IconButton label="찾기" icon={Search} onClick={() => setPalette(true)} />
+              <ThemeButton />
+              <Button variant="solid" icon={Plus} onClick={() => openNew()} aria-label="피규어 추가">
+                <span className="hidden sm:inline">피규어 추가</span>
+              </Button>
+            </div>
+          </header>
+          <main id="main" className="px-4 pb-28 pt-6 lg:px-8 lg:pb-16 lg:pt-8 wide:px-12">{children}</main>
+        </div>
+        <Inspector />
+      </div>
+      <nav aria-label="주 메뉴" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-6 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden">
         {NAV.map((n) => (
-          <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined} className={clsx('flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11.5px] font-semibold', active(n.href) ? 'text-glass' : 'text-ink2')}>
-            <n.icon size={19} aria-hidden />
+          <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined} className={clsx('flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11.5px]', active(n.href) ? 'font-bold text-ink' : 'font-medium text-ink3')}>
+            <n.icon size={19} strokeWidth={active(n.href) ? 2.3 : 1.8} aria-hidden />
             {n.label}
           </Link>
         ))}
@@ -133,6 +147,48 @@ function Shell({ children }: { children: ReactNode }) {
       <FigureSheet />
       <Toasts />
     </>
+  );
+}
+
+/** 메뉴 아래에 늘 보이는 작품 목록. 많이 모은 작품부터 */
+function Works() {
+  const figures = useFigures();
+  const tone = useTones();
+  const path = usePathname();
+  const now = useSearchParams().get('series');
+  const works = useMemo(() => {
+    const m = new Map<string, FigureView[]>();
+    for (const f of figures) if (f.series && f.status !== 'sold') m.set(f.series, [...(m.get(f.series) ?? []), f]);
+    return [...m].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'ko'));
+  }, [figures]);
+  // 다른 곳에서 고른 작품도 목록에서 바로 보이게 한다
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const ul = list.current;
+    const on = ul?.querySelector<HTMLElement>('[aria-current]');
+    if (!ul || !on) return;
+    const [a, b] = [ul.getBoundingClientRect(), on.getBoundingClientRect()];
+    if (b.top < a.top || b.bottom > a.bottom) ul.scrollTop += b.top - a.top - (a.height - b.height) / 2;
+  }, [now, path, works.length]);
+  if (!works.length) return null;
+  return (
+    <nav aria-label="작품" className="mt-5 flex min-h-0 flex-col border-t border-line pt-4">
+      <h2 className="px-6.5 pb-1.5 text-[13px] text-ink3">작품</h2>
+      <ul ref={list} className="min-h-0 overflow-y-auto px-4 pb-3">
+        {works.map(([name, items]) => {
+          const on = path === '/collection' && now === name;
+          return (
+            <li key={name}>
+              <Link href={`/collection?series=${encodeURIComponent(name)}`} aria-current={on ? 'true' : undefined} className={clsx('flex min-h-11 items-center gap-2.5 rounded-ctl px-2 py-1 transition-colors', on ? 'bg-marksoft font-bold' : 'hover:bg-sunk')}>
+                <span className="w-9 shrink-0"><Cover figure={{ ...(items.find((f) => f.status === 'owned') ?? items[0]), status: undefined }} tone={tone(name)} title={false} /></span>
+                <span className="min-w-0 flex-1 truncate text-[13.5px]">{name}</span>
+                <span className="num text-[12.5px] font-normal text-ink3">{items.length}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 

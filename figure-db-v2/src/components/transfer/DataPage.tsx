@@ -20,7 +20,7 @@ export function DataPage({ initial }: { initial: DataTab }) {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <h1 className="text-[30px]">데이터</h1>
+        <h1 className="text-[28px] font-extrabold">데이터</h1>
         <div className="max-w-full overflow-x-auto">
           <Segmented label="데이터 작업" value={tab} onChange={(t) => { setTab(t); window.history.replaceState(null, '', `/transfer?tab=${t}`); }} options={[{ value: 'export', label: '내보내기' }, { value: 'import', label: '가져오기' }, { value: 'backup', label: '백업' }, { value: 'connect', label: '연동' }, { value: 'sample', label: '샘플' }]} />
         </div>
@@ -52,7 +52,7 @@ function Export() {
         {FORMATS.map((x) => (
           <li key={x.f} className="flex flex-wrap items-center gap-x-6 gap-y-2 py-4">
             <div className="min-w-0 flex-1 basis-72"><h2 className="text-[18px]">{x.name}</h2><p className="text-[14.5px] text-ink2">{x.text}</p></div>
-            {n ? <a href={`/api/export?format=${x.f}&status=${statuses.join(',')}`} download className="inline-flex min-h-[38px] items-center gap-1.5 rounded-ctl border border-line2 bg-panel px-3.5 text-[14px] font-semibold hover:border-ink3"><Download size={17} aria-hidden />받기</a> : <Button icon={Download} disabled>받기</Button>}
+            {n ? <a href={`/api/export?format=${x.f}&status=${statuses.join(',')}`} download className="inline-flex min-h-[38px] items-center gap-1.5 rounded-ctl border border-line2 bg-raise px-3.5 text-[14px] font-semibold hover:border-ink3"><Download size={17} aria-hidden />받기</a> : <Button icon={Download} disabled>받기</Button>}
           </li>
         ))}
       </ul>
@@ -129,9 +129,9 @@ function Picker({ slot, current, options }: { slot: ProviderSlot; current: strin
       <p className="text-[14.5px] text-ink2">{SLOTS[slot].text}</p>
       <div className="mt-3 space-y-1">
         {options.map((o) => (
-          <div key={o.id} className={clsx('rounded-ctl px-3 py-2.5', o.id === current ? 'bg-glasssoft' : 'hover:bg-sunk')}>
+          <div key={o.id} className={clsx('rounded-ctl px-3 py-2.5', o.id === current ? 'bg-marksoft' : 'hover:bg-sunk')}>
             <label className="flex cursor-pointer items-start gap-3">
-              <input type="radio" name={slot} className="mt-1 size-[18px] shrink-0 accent-[var(--glass-mark)]" checked={o.id === current} onChange={() => void pick(o)} />
+              <input type="radio" name={slot} className="mt-1 size-[18px] shrink-0 accent-[var(--mark)]" checked={o.id === current} onChange={() => void pick(o)} />
               <span className="min-w-0"><span className="block font-semibold">{o.name}</span><span className="block text-[14px] text-ink2">{o.about}</span></span>
             </label>
             {o.remote && (o.id === current || slot === 'vision') && <RemoteStatus slot={slot} id={o.id} />}
@@ -149,7 +149,7 @@ function RemoteStatus({ slot, id }: { slot: ProviderSlot; id: string }) {
   return (
     <div className="mt-2 pl-[30px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p role="status" className={clsx('flex items-start gap-1.5 text-[14px] font-semibold', isFetching ? 'text-ink2' : data?.ok ? 'text-glass' : 'text-amber')}>
+        <p role="status" className={clsx('flex items-start gap-1.5 text-[14px] font-semibold', isFetching ? 'text-ink2' : data?.ok ? 'text-accent' : 'text-amber')}>
           {!isFetching && <Icon size={16} className="mt-[3px] shrink-0" aria-hidden />}{text}
         </p>
         <Button size="sm" icon={RefreshCw} disabled={isFetching} onClick={() => void refetch()}>다시 확인</Button>

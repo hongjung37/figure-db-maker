@@ -36,7 +36,7 @@ export function SceneList() {
   }
   return (
     <div>
-      <h1 className="text-[30px]">사진 스캔</h1>
+      <h1 className="text-[28px] font-extrabold">사진 스캔</h1>
       <p className="mt-1 max-w-[62ch] text-ink2">진열장 사진에서 피규어마다 박스를 그려 컬렉션과 연결합니다. 연결해 두면 사진이 눌러 볼 수 있는 지도가 됩니다.</p>
       <div className="mt-7 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 wide:grid-cols-4">
         <button
@@ -46,7 +46,7 @@ export function SceneList() {
           onDragOver={(e) => (e.preventDefault(), setOver(true))}
           onDragLeave={() => setOver(false)}
           onDrop={(e) => (e.preventDefault(), setOver(false), void upload(e.dataTransfer.files))}
-          className={clsx('flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-ctl border-2 border-dashed px-6 text-center transition-colors', over ? 'border-glassmark bg-glasssoft' : 'border-line2 hover:border-ink3 hover:bg-panel')}
+          className={clsx('flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-ctl border-2 border-dashed px-6 text-center transition-colors', over ? 'border-mark bg-marksoft' : 'border-line2 hover:border-ink3 hover:bg-panel')}
         >
           <ImageUp size={30} strokeWidth={1.6} className="text-ink3" aria-hidden />
           <span className="text-[17px] font-semibold">{busy || '진열장 사진 올리기'}</span>
@@ -60,7 +60,7 @@ export function SceneList() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`/api/media/${s.image}`} alt="" className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]" />
             </span>
-            <span className="mt-2.5 block font-display text-[18px] font-semibold">{s.title}</span>
+            <span className="mt-2.5 block text-[16.5px] font-bold">{s.title}</span>
             <span className="num text-[14px] text-ink2">{s.boxCount ? `박스 ${s.boxCount}개 중 ${s.linkedCount}개 연결됨` : '아직 박스가 없습니다. 자동 탐지를 실행해 보세요'}</span>
           </Link>
         ))}

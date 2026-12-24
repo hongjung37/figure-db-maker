@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import { api, errorText } from '@/client/api';
-import { useCabinets, useDeleteFigures, useFigures, useRefresh, useScenes } from '@/client/data';
+import { useCabinets, useDeleteFigures, useFigures, useRefresh, useScenes, useTones } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi, type NewPreset } from '@/client/ui-state';
 import { CATEGORIES, CATEGORY_LABEL, displayName, PAYMENT_KINDS, PAYMENT_LABEL, SCALE_PRESETS, STATUS_LABEL, STATUSES, todayISO, won, type Category, type FigureView, type PaymentKind, type Status } from '@/lib/domain';
@@ -15,6 +15,7 @@ import { parseMoney } from '@/lib/io';
 import { autoPurchase } from '@/lib/purchase';
 import { figureCreate } from '@/lib/validate';
 import type { ProductHit } from '@/providers/types';
+import { Cover } from './Cover';
 import { FigureArt } from './FigureArt';
 import { Button, Empty, Field, IconButton, Modal, Segmented, Stars } from './ui';
 
@@ -229,7 +230,7 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
         <Segmented label="상태" value={d.status} onChange={(v) => set('status', v)} options={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} />
         <div className="flex gap-5">
           <div className="shrink-0">
-            <ImagePick figure={{ ...(figure ?? { image: null }), art: figure?.art ?? d.art, category: d.category, name: d.name, character: d.character }} preview={file?.url} onFile={(blob) => setFile({ blob, url: URL.createObjectURL(blob) })} />
+            <ImagePick figure={{ ...(figure ?? { image: null, imageW: null, imageH: null }), art: figure?.art ?? d.art, category: d.category, name: d.name, character: d.character, series: d.series }} preview={file?.url} onFile={(blob) => setFile({ blob, url: URL.createObjectURL(blob) })} />
             {(file || figure?.image) && (
               <button type="button" className="mt-1.5 w-full text-[13px] font-semibold text-ink2 underline underline-offset-4 hover:text-ink" onClick={async () => {
                 if (file) return setFile(null);
@@ -242,7 +243,7 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
               }}>{file ? '고른 사진 취소' : figure?.art ? '원래 그림으로' : '사진 빼기'}</button>
             )}
             {!file && preset?.photo && (
-              <button type="button" className="mt-1.5 flex w-[150px] items-center gap-2 rounded-ctl border border-line2 p-1.5 text-left text-[13px] font-semibold hover:border-ink3" onClick={() => void usePhoto(preset.photo!)}>
+              <button type="button" className="mt-1.5 flex w-[168px] items-center gap-2 rounded-ctl border border-line2 p-1.5 text-left text-[13px] font-semibold hover:border-ink3" onClick={() => void usePhoto(preset.photo!)}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={preset.photo} alt="" className="h-11 w-9 object-contain" />
                 찾은 제품 사진 쓰기
@@ -317,7 +318,7 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       <label className="text-[13px] text-ink2">낼 날짜<input type="date" className="field num mt-0.5 text-ink" value={p.dueDate} onChange={(e) => up({ dueDate: e.target.value })} /></label>
                       <label className="text-[13px] text-ink2">
-                        <span className="flex justify-between">낸 날짜 {!p.paidDate && <button type="button" className="font-semibold text-glass underline underline-offset-2" onClick={() => up({ paidDate: todayISO() })}>오늘 냈어요</button>}</span>
+                        <span className="flex justify-between">낸 날짜 {!p.paidDate && <button type="button" className="font-semibold text-accent underline underline-offset-2" onClick={() => up({ paidDate: todayISO() })}>오늘 냈어요</button>}</span>
                         <input type="date" className={clsx('field num mt-0.5', p.paidDate ? 'text-ink' : 'text-ink3')} value={p.paidDate} onChange={(e) => up({ paidDate: e.target.value })} />
                       </label>
                     </div>
@@ -363,9 +364,10 @@ function Group({ title, cols = 2, children }: { title: string; cols?: 2 | 3; chi
   );
 }
 
-function ImagePick({ figure, preview, onFile }: { figure: Pick<FigureView, 'image' | 'art' | 'category' | 'name' | 'character'>; preview?: string; onFile: (f: File) => void }) {
+function ImagePick({ figure, preview, onFile }: { figure: Pick<FigureView, 'image' | 'imageW' | 'imageH' | 'art' | 'category' | 'name' | 'character' | 'series'>; preview?: string; onFile: (f: File) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const tone = useTones();
   const take = (f?: File | null) => {
     if (!f) return;
     if (!f.type.startsWith('image/')) return toast('이미지 파일만 올릴 수 있습니다', { tone: 'error' });
@@ -382,15 +384,10 @@ function ImagePick({ figure, preview, onFile }: { figure: Pick<FigureView, 'imag
         setOver(false);
         take(e.dataTransfer.files[0]);
       }}
-      className={clsx('group relative flex h-[214px] w-[150px] shrink-0 items-end justify-center overflow-hidden rounded-ctl p-3 pb-9', over ? 'bg-glasssoft outline-2 outline-glassmark' : 'bg-wall')}
+      className={clsx('group relative block w-[168px] shrink-0 pb-8', over && 'outline-2 outline-offset-2 outline-obi')}
     >
-      {preview ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={preview} alt="새 사진 미리보기" className="max-h-full object-contain" />
-      ) : (
-        <FigureArt figure={figure} className="h-full w-full" />
-      )}
-      <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-panel/85 py-1.5 text-[13px] font-semibold group-hover:bg-panel">
+      <Cover figure={figure} tone={tone(figure.series)} src={preview} title={false} />
+      <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 border border-line2 py-1.5 text-[13px] font-semibold group-hover:bg-sunk">
         <ImagePlus size={15} aria-hidden /> 사진 바꾸기
       </span>
       <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" hidden onClick={(e) => e.stopPropagation()} onChange={(e) => (take(e.target.files?.[0]), (e.target.value = ''))} />
@@ -417,7 +414,7 @@ function ProductSearch({ onPick, initial }: { onPick: (h: ProductHit) => void; i
         <ul className="mt-2 divide-y divide-line border-y border-line">
           {data.hits.slice(0, 5).map((h) => (
             <li key={h.id}>
-              <button type="button" className="flex w-full items-center gap-3 px-1 py-1.5 text-left hover:bg-wall" onClick={() => { setPicked(h.character); setQ(h.character); onPick(h); }}>
+              <button type="button" className="flex w-full items-center gap-3 px-1 py-1.5 text-left hover:bg-sunk" onClick={() => { setPicked(h.character); setQ(h.character); onPick(h); }}>
                 <FigureArt figure={{ image: null, art: h.art, category: h.category as Category, name: h.name, character: h.character }} shadow={false} className="h-10 w-10" />
                 <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{h.name}</span><span className="block truncate text-[13px] text-ink2">{h.series}, {h.manufacturer}</span></span>
                 <span className="num text-[13px] text-ink2">{won(h.price)}</span>

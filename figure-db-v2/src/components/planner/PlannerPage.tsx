@@ -15,10 +15,10 @@ export function PlannerPage({ initialCabinet, initialFigure }: { initialCabinet?
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <h1 className="text-[30px]">배치</h1>
+        <h1 className="text-[28px] font-extrabold">배치</h1>
         <div role="tablist" aria-label="진열장" className="flex min-w-0 flex-wrap gap-1">
           {cabinets.map((c) => (
-            <button key={c.id} role="tab" aria-selected={c === cab} type="button" onClick={() => { setId(c.id); window.history.replaceState(null, '', `/planner?cabinet=${c.id}`); }} className={clsx('min-h-9 max-w-[220px] truncate rounded-ctl px-3 text-[14.5px] font-semibold', c === cab ? 'bg-glasssoft text-glass' : 'text-ink2 hover:bg-sunk')}>
+            <button key={c.id} role="tab" aria-selected={c === cab} type="button" onClick={() => { setId(c.id); window.history.replaceState(null, '', `/planner?cabinet=${c.id}`); }} className={clsx('min-h-9 max-w-[220px] truncate rounded-ctl px-3 text-[14.5px] font-semibold', c === cab ? 'bg-marksoft text-accent' : 'text-ink2 hover:bg-sunk')}>
               {c.name}
             </button>
           ))}

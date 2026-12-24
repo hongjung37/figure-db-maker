@@ -10,8 +10,8 @@ import { FigureArt } from './FigureArt';
 export const BOARD = 1.3;
 export const FRAME = 1.8;
 
-const FRAME_COLOR: Record<Finish, string> = { glass: '#39443f', white: '#e6e8e5', wood: '#a87645', black: '#1c1f1e' };
-const BOARD_COLOR: Record<Finish, string> = { glass: 'linear-gradient(#e9f7f2, #9fc9bd 45%, #7faea1)', white: 'linear-gradient(#ffffff, #dfe3e0)', wood: 'linear-gradient(#d3a571, #a87645)', black: 'linear-gradient(#4a504e, #252928)' };
+const FRAME_COLOR: Record<Finish, string> = { glass: '#33414f', white: '#e6e8e5', wood: '#a87645', black: '#1c1f1e' };
+const BOARD_COLOR: Record<Finish, string> = { glass: 'linear-gradient(#eef6fb, #a9c3d4 45%, #86a4b8)', white: 'linear-gradient(#ffffff, #dfe3e0)', wood: 'linear-gradient(#d3a571, #a87645)', black: 'linear-gradient(#4a504e, #252928)' };
 
 export const cabinetSize = (c: Pick<Cabinet, 'width' | 'tiers'>) => ({ w: c.width + FRAME * 2, h: c.tiers.reduce((n, t) => n + t.height + BOARD, 0) + FRAME * 2 });
 
@@ -34,7 +34,7 @@ export function CabinetView({ cabinet, figures, issues, selected, hidden, onPick
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   let y = FRAME;
   return (
-    <div className="relative w-full" style={{ aspectRatio: `${size.w} / ${size.h}`, background: FRAME_COLOR[cabinet.finish], borderRadius: 3, boxShadow: '0 1px 0 rgb(255 255 255 / .25) inset, 0 22px 44px -18px rgb(var(--shade) / .5), 0 4px 10px rgb(var(--shade) / .16)' }}>
+    <div className="relative w-full" style={{ aspectRatio: `${size.w} / ${size.h}`, background: FRAME_COLOR[cabinet.finish], borderRadius: 1, boxShadow: '0 1px 0 rgb(255 255 255 / .25) inset, 0 18px 36px -20px rgb(var(--shade) / .4), 0 2px 6px rgb(var(--shade) / .12)' }}>
       {cabinet.tiers.map((t, ti) => {
         const top = y;
         y += t.height + BOARD;
@@ -64,7 +64,7 @@ export function CabinetView({ cabinet, figures, issues, selected, hidden, onPick
                   key={f.id}
                   {...(onPick ? { type: 'button' as const, onPointerDown: (e: React.PointerEvent) => onPick(f.id, e), onClick: (e: React.MouseEvent) => onPick(f.id, e), title: displayName(f) } : {})}
                   data-figure={f.id}
-                  className={clsx('group absolute block touch-none transition-[opacity,filter] duration-150', hidden === f.id && 'opacity-25', selected === f.id && 'outline-2 outline-offset-2 outline-glassmark')}
+                  className={clsx('group absolute block touch-none transition-[opacity,filter] duration-150', hidden === f.id && 'opacity-25', selected === f.id && 'outline-2 outline-offset-2 outline-mark')}
                   style={{ left: pct(p.x, cabinet.width), width: pct(d.w, cabinet.width), height: pct(tall ? t.height - lift : d.h, t.height), bottom: pct(lift, t.height), zIndex: 10 + Math.round((1 - depth) * 20) }}
                 >
                   <span className="absolute -bottom-[2.5%] left-[8%] h-[7%] w-[96%] rounded-[50%] bg-black/25 blur-[5px]" aria-hidden />

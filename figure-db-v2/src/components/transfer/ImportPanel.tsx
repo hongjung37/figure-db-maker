@@ -121,7 +121,7 @@ export function ImportPanel() {
   if (!file)
     return (
       <div className="max-w-[760px]">
-        <button type="button" onClick={() => input.current?.click()} onDragOver={(e) => (e.preventDefault(), setOver(true))} onDragLeave={() => setOver(false)} onDrop={(e) => (e.preventDefault(), setOver(false), void load(e.dataTransfer.files[0]))} className={clsx('flex w-full flex-col items-center gap-2 rounded-ctl border-2 border-dashed px-6 py-14 transition-colors', over ? 'border-glassmark bg-glasssoft' : 'border-line2 hover:border-ink3 hover:bg-panel')}>
+        <button type="button" onClick={() => input.current?.click()} onDragOver={(e) => (e.preventDefault(), setOver(true))} onDragLeave={() => setOver(false)} onDrop={(e) => (e.preventDefault(), setOver(false), void load(e.dataTransfer.files[0]))} className={clsx('flex w-full flex-col items-center gap-2 rounded-ctl border-2 border-dashed px-6 py-14 transition-colors', over ? 'border-mark bg-marksoft' : 'border-line2 hover:border-ink3 hover:bg-raise')}>
           <FileUp size={30} strokeWidth={1.6} className="text-ink3" aria-hidden />
           <span className="text-[17px] font-semibold">CSV 또는 JSON 파일 고르기</span>
           <span className="text-[14px] text-ink2">여기로 끌어다 놓아도 됩니다</span>
@@ -141,7 +141,7 @@ export function ImportPanel() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 className="text-[21px]">{file.name}</h2>
         <span className="num text-ink2">{file.rows.length}행</span>
-        {file.legacy && <span className="rounded-[3px] bg-glasssoft px-2 py-0.5 text-[13px] font-semibold text-glass">기존 Figure-DB 형식</span>}
+        {file.legacy && <span className="rounded-[3px] bg-marksoft px-2 py-0.5 text-[13px] font-semibold text-accent">기존 Figure-DB 형식</span>}
         <Button size="sm" disabled={busy} onClick={() => setFile(null)}>다른 파일 고르기</Button>
       </div>
 
@@ -185,9 +185,9 @@ export function ImportPanel() {
           </div>
           {dups > 0 && <div className="flex flex-wrap items-center gap-3"><span className="num text-[14.5px] font-semibold text-amber">중복 {dups}개</span><Segmented label="중복 처리" value={dupMode} onChange={setDupMode} options={[{ value: 'skip', label: '건너뛰기' }, { value: 'all', label: '그래도 추가' }]} /></div>}
         </div>
-        <div className="mt-3 max-h-[460px] overflow-auto border-y border-line2 bg-panel">
+        <div className="mt-3 max-h-[460px] overflow-auto border-y border-line2 bg-raise">
           <table className="w-full min-w-[860px] text-left text-[14px]">
-            <thead className="sticky top-0 bg-panel text-[13px] text-ink2 shadow-[0_1px_0_var(--line2)]"><tr>{['행', '제품명', '작품', '분류', '상태', '구매가', '구매일', '확인할 점'].map((h) => <th key={h} className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
+            <thead className="sticky top-0 bg-raise text-[13px] text-ink2 shadow-[0_1px_0_var(--line2)]"><tr>{['행', '제품명', '작품', '분류', '상태', '구매가', '구매일', '확인할 점'].map((h) => <th key={h} className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
             <tbody>{marked.slice(0, SHOW).map(({ r, dup }) => <PreviewRow key={r.line} r={r} dup={dup} skip={!!dup && dupMode === 'skip'} />)}</tbody>
           </table>
         </div>
