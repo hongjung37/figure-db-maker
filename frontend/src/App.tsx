@@ -37,6 +37,12 @@ export function App() {
 
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 되돌릴 수 없는 삭제 전에 한 번 묻는다
+  const [confirmAsk, setConfirmAsk] = useState<{
+    title: string;
+    message: string;
+    onYes: () => void;
+  } | null>(null);
 
   const refreshAll = useCallback(async () => {
     const [st, sc, it] = await Promise.all([
@@ -64,6 +70,11 @@ export function App() {
     [activeScene, selectedItemId]
   );
 
+  const pendingIds = useMemo(
+    () => (activeScene?.items ?? []).filter((i) => i.status_state === "detected").map((i) => i.id),
+    [activeScene]
+  );
+
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -84,10 +95,10 @@ export function App() {
     }
   };
 
-  const handleDeleteScene = async (sceneId: string) => {
+  const deleteScene = async (sceneId: string) => {
     setBusyMessage("진열장 삭제 중...");
     try {
-      await api.deleteScene(sceneId);
+      await api.deleteScene(sceneId, true);
       setSelectedItemId(null);
       await refreshAll();
     } catch (err) {
@@ -97,7 +108,32 @@ export function App() {
     }
   };
 
-  const handleDeleteItem = async (itemId: string) => {
+  const handleDeleteScene = (scene: Scene) => {
+    const confirmed = scene.items.filter((i) => i.status_state === "confirmed").length;
+    setConfirmAsk({
+      title: "사진을 지울까요?",
+      message: confirmed
+        ? `이 사진에 묶인 확정 피규어 ${confirmed}개가 가격·메모와 함께 지워집니다. 되돌릴 수 없습니다.`
+        : `사진과 박스 ${scene.items.length}개를 지웁니다. 되돌릴 수 없습니다.`,
+      onYes: () => deleteScene(scene.id),
+    });
+  };
+
+  /** 오탐 박스는 바로 지우고, 확정한 피규어는 한 번 묻는다 */
+  const handleDeleteItem = (itemId: string) => {
+    const target = allItems.find((i) => i.id === itemId);
+    if (target?.status_state !== "confirmed") {
+      void deleteItem(itemId);
+      return;
+    }
+    setConfirmAsk({
+      title: "확정한 피규어를 지울까요?",
+      message: `"${target.character_name || target.product_title || "이름 없음"}"의 가격·메모까지 지워집니다. 되돌릴 수 없습니다.`,
+      onYes: () => deleteItem(itemId),
+    });
+  };
+
+  const deleteItem = async (itemId: string) => {
     setError(null);
     try {
       await api.deleteItem(itemId);
@@ -150,10 +186,9 @@ export function App() {
 
   const handleBatchSearch = async () => {
     if (!activeScene || activeScene.items.length === 0) return;
-    const targetIds = activeScene.items
-      .filter((i) => i.status_state === "detected")
-      .map((i) => i.id);
-    const idsToRun = targetIds.length > 0 ? targetIds : activeScene.items.map((i) => i.id);
+    // 아직 식별하지 않은 박스만 돌린다. 확정한 박스까지 유료 검색을 다시 돌리지 않는다.
+    const idsToRun = pendingIds;
+    if (idsToRun.length === 0) return;
 
     setError(null);
     setBusyMessage(
@@ -162,8 +197,13 @@ export function App() {
       })...`
     );
     try {
-      await api.searchSceneBatch(activeScene.id, idsToRun, batchProvider, batchVariant);
+      const res = await api.searchSceneBatch(activeScene.id, idsToRun, batchProvider, batchVariant);
       await refreshAll();
+      if (res.errors.length > 0) {
+        setError(
+          `${idsToRun.length}개 중 ${res.errors.length}개는 식별하지 못했습니다: ${res.errors[0].error}`
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -291,7 +331,7 @@ export function App() {
                         type="button"
                         className="btn btn-sm btn-danger"
                         disabled={Boolean(busyMessage)}
-                        onClick={() => handleDeleteScene(activeScene.id)}
+                        onClick={() => handleDeleteScene(activeScene)}
                       >
                         <Trash2 size={14} /> 사진 삭제
                       </button>
@@ -348,11 +388,16 @@ export function App() {
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        disabled={Boolean(busyMessage) || activeScene.items.length === 0}
+                        disabled={Boolean(busyMessage) || pendingIds.length === 0}
+                        title={
+                          pendingIds.length === 0
+                            ? "아직 식별하지 않은 박스가 없습니다. 다시 찾으려면 박스를 골라 개별 검색을 쓰세요."
+                            : undefined
+                        }
                         onClick={handleBatchSearch}
                       >
                         {batchProvider === "gemini" ? <Sparkles size={14} /> : <Search size={14} />}
-                        남은 박스 일괄 식별
+                        남은 박스 일괄 식별 ({pendingIds.length})
                       </button>
                     </div>
                   </div>
@@ -409,9 +454,35 @@ export function App() {
             settings={settings}
             onRefresh={refreshAll}
             onError={(msg) => setError(msg)}
+            onDeleteItem={handleDeleteItem}
           />
         )}
       </main>
+
+      {confirmAsk && (
+        <div className="modal-backdrop" onClick={() => setConfirmAsk(null)}>
+          <div className="modal-card" role="alertdialog" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>{confirmAsk.title}</h3>
+            <p style={{ fontSize: "0.9rem", color: "var(--muted)" }}>{confirmAsk.message}</p>
+            <div className="toolbar" style={{ justifyContent: "flex-end", marginTop: 12 }}>
+              <button type="button" className="btn" onClick={() => setConfirmAsk(null)}>
+                취소
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  const run = confirmAsk.onYes;
+                  setConfirmAsk(null);
+                  run();
+                }}
+              >
+                지우기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

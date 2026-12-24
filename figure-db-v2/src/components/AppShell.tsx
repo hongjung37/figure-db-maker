@@ -1,0 +1,150 @@
+'use client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { clsx } from 'clsx';
+import { Database, Home, LayoutGrid, Moon, Plus, Rows3, ScanSearch, Search, Share2, Sun, X } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
+import { dialogOpen, isTyping } from '@/client/history';
+import { dismiss, useToasts } from '@/client/toast';
+import { UiProvider, useUi } from '@/client/ui-state';
+import type { Cabinet, FigureView, SceneSummary } from '@/lib/domain';
+import type { Settings } from '@/lib/validate';
+import { CommandPalette } from './CommandPalette';
+import { FigureSheet } from './FigureSheet';
+import { Button, IconButton } from './ui';
+
+export const NAV = [
+  { href: '/', label: '홈', icon: Home },
+  { href: '/collection', label: '컬렉션', icon: LayoutGrid },
+  { href: '/scan', label: '사진 스캔', icon: ScanSearch },
+  { href: '/planner', label: '배치', icon: Rows3 },
+  { href: '/share', label: '공유', icon: Share2 },
+  { href: '/transfer', label: '데이터', icon: Database },
+];
+
+export function toggleTheme() {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem('theme', next);
+  } catch {
+    /* 저장이 막힌 브라우저에서는 이번 방문에만 적용 */
+  }
+  window.dispatchEvent(new Event('themechange'));
+}
+
+export function ThemeButton() {
+  return (
+    <button type="button" onClick={toggleTheme} aria-label="밝은 화면과 어두운 화면 바꾸기" title="밝은 화면 / 어두운 화면" className="grid size-9 shrink-0 place-items-center rounded-ctl text-ink2 hover:bg-sunk hover:text-ink">
+      <Moon size={18} className="dark:hidden" aria-hidden />
+      <Sun size={18} className="hidden dark:block" aria-hidden />
+    </button>
+  );
+}
+
+export function Toasts() {
+  const list = useToasts();
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  // 열린 dialog는 최상위 레이어라 토스트를 가린다. popover로 같은 레이어에 올린다.
+  useEffect(() => {
+    if (!host) return;
+    try {
+      if (host.matches(':popover-open')) host.hidePopover();
+      if (list.length) host.showPopover();
+    } catch {
+      /* popover를 모르는 브라우저에서는 일반 고정 위치로 보인다 */
+    }
+  }, [list, host]);
+  return (
+    <div ref={setHost} popover="manual" role="status" aria-live="polite" className="fixed inset-auto bottom-20 left-1/2 m-0 w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col gap-2 overflow-visible bg-transparent p-0 [&:popover-open]:flex sm:bottom-6">
+      {list.map((t) => (
+        <div key={t.id} className={clsx('flex items-center gap-3 rounded-ctl py-2 pl-4 pr-2 text-[14px] font-semibold shadow-[0_8px_24px_rgb(var(--shade)/.35)]', t.tone === 'error' ? 'bg-[#b92f2d] text-white' : 'bg-btn text-btnink')} style={{ animation: 'pop-in .18s' }}>
+          <span className="py-1">{t.text}</span>
+          {t.action && (
+            <button type="button" className="min-h-8 rounded-[3px] px-2 underline underline-offset-4 hover:opacity-80" onClick={() => { t.action!.run(); dismiss(t.id); }}>
+              {t.action.label}
+            </button>
+          )}
+          <button type="button" aria-label="알림 닫기" className="grid size-8 place-items-center opacity-70 hover:opacity-100" onClick={() => dismiss(t.id)}>
+            <X size={15} aria-hidden />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const { setPalette, openNew } = useUi();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPalette(true);
+      } else if (e.key === '/' && !isTyping(e.target) && !dialogOpen()) {
+        e.preventDefault();
+        setPalette(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setPalette]);
+  const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
+  return (
+    <>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:bg-panel focus:p-3">본문으로 건너뛰기</a>
+      <header className="sticky top-0 z-50 border-b border-line bg-wall">
+        <div className="page flex h-14 items-center gap-2 px-4 lg:px-8">
+          <Link href="/" className="mr-3 shrink-0 font-display text-[19px] font-bold tracking-tight">Figure-DB</Link>
+          <nav aria-label="주 메뉴" className="hidden h-full md:flex">
+            {NAV.slice(1).map((n) => (
+              <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined} className={clsx('relative flex h-full items-center whitespace-nowrap px-3 text-[14.5px] font-semibold transition-colors', active(n.href) ? 'text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:bg-glassmark' : 'text-ink2 hover:text-ink')}>
+                {n.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button type="button" onClick={() => setPalette(true)} className="hidden min-h-[38px] w-56 items-center gap-2 rounded-ctl border border-line2 bg-panel px-3 text-[14px] text-ink3 hover:border-ink3 lg:flex">
+              <Search size={16} aria-hidden /> 찾기
+              <kbd className="ml-auto font-sans text-[12px]">Ctrl K</kbd>
+            </button>
+            <IconButton label="찾기" icon={Search} className="lg:hidden" onClick={() => setPalette(true)} />
+            <ThemeButton />
+            <Button variant="solid" icon={Plus} onClick={() => openNew()} aria-label="피규어 추가">
+              <span className="hidden sm:inline">피규어 추가</span>
+            </Button>
+          </div>
+        </div>
+      </header>
+      <main id="main" className="page px-4 pb-28 pt-7 md:pb-16 lg:px-8">{children}</main>
+      <nav aria-label="주 메뉴" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-6 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
+        {NAV.map((n) => (
+          <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined} className={clsx('flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11.5px] font-semibold', active(n.href) ? 'text-glass' : 'text-ink2')}>
+            <n.icon size={19} aria-hidden />
+            {n.label}
+          </Link>
+        ))}
+      </nav>
+      <CommandPalette />
+      <FigureSheet />
+      <Toasts />
+    </>
+  );
+}
+
+export function AppShell({ children, initial }: { children: ReactNode; initial: { figures: FigureView[]; cabinets: Cabinet[]; scenes: SceneSummary[]; settings: Settings } }) {
+  const [qc] = useState(() => {
+    const c = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: true } } });
+    for (const [k, v] of Object.entries(initial)) c.setQueryData([k], v);
+    return c;
+  });
+  return (
+    <QueryClientProvider client={qc}>
+      <UiProvider>
+        <Shell>{children}</Shell>
+      </UiProvider>
+    </QueryClientProvider>
+  );
+}

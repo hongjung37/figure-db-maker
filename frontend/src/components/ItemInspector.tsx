@@ -7,6 +7,7 @@ import {
   MAJOR_CATEGORIES,
   PURCHASE_YEARS,
   SELECTION_FLAGS,
+  majorCategoryOf,
   type CropVariant,
   type FigureItem,
   type SearchCandidate,
@@ -70,7 +71,9 @@ export const ItemInspector: React.FC<Props> = ({
       reference_url: item.reference_url || "",
       thumbnail_url: item.thumbnail_url || "",
     });
-  }, [item]);
+    // 다른 박스를 골랐을 때만 채운다. 검색이나 목록 새로고침으로 입력 중인 값이 지워지지 않게 한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id]);
 
   if (!item) {
     return (
@@ -80,37 +83,52 @@ export const ItemInspector: React.FC<Props> = ({
     );
   }
 
-  const applyCandidate = (cand: SearchCandidate) => {
-    const nextUpdates: Partial<FigureItem> = {
+  const saveForm = (next: typeof form) => {
+    onSave(item.id, {
       status_state: "confirmed",
-      character_name: cand.character_ko || form.character_name || cand.title.slice(0, 40),
+      character_name: next.character_name.trim(),
+      product_title: next.product_title.trim(),
+      major_category: next.major_category,
+      item_type: next.item_type,
+      genre: next.genre,
+      series_name: next.series_name.trim(),
+      collection_status: next.collection_status,
+      selection_flag: next.selection_flag,
+      purchase_year: next.purchase_year,
+      purchase_price: next.purchase_price ? Number(next.purchase_price) : null,
+      shelf_location: next.shelf_location ? Number(next.shelf_location) : null,
+      reference_url: next.reference_url.trim(),
+      thumbnail_url: next.thumbnail_url.trim(),
+    });
+  };
+
+  /** 후보의 내용을 폼에 합쳐 저장한다. 입력해 둔 가격·위치 등은 그대로 남는다. */
+  const applyCandidate = (cand: SearchCandidate) => {
+    // Lens 후보에는 한국어 이름이 없다. Gemini 후보가 있으면 거기서 빌린다.
+    const knownCharacter = item.candidates.find((c) => c.character_ko)?.character_ko || "";
+    const knownSeries = item.candidates.find((c) => c.series_ko)?.series_ko || "";
+    // "기타"나 선택지에 없는 분류로 직접 고른 종류를 덮어쓰지 않는다
+    const usableType =
+      cand.inferred_type !== "기타" && (ITEM_TYPES as readonly string[]).includes(cand.inferred_type);
+    const itemType = usableType ? cand.inferred_type : form.item_type;
+    const next = {
+      ...form,
+      character_name:
+        cand.character_ko || form.character_name || knownCharacter || cand.title.slice(0, 40),
       product_title: cand.title,
-      item_type: cand.inferred_type || form.item_type,
-      series_name: cand.series_ko || form.series_name,
+      item_type: itemType,
+      major_category: usableType ? majorCategoryOf(itemType) : form.major_category,
+      series_name: cand.series_ko || form.series_name || knownSeries,
       reference_url: cand.url || form.reference_url,
       thumbnail_url: cand.thumbnail || form.thumbnail_url,
     };
-    onSave(item.id, nextUpdates);
+    setForm(next);
+    saveForm(next);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave(item.id, {
-      status_state: "confirmed",
-      character_name: form.character_name.trim(),
-      product_title: form.product_title.trim(),
-      major_category: form.major_category,
-      item_type: form.item_type,
-      genre: form.genre,
-      series_name: form.series_name.trim(),
-      collection_status: form.collection_status,
-      selection_flag: form.selection_flag,
-      purchase_year: form.purchase_year,
-      purchase_price: form.purchase_price ? Number(form.purchase_price) : null,
-      shelf_location: form.shelf_location ? Number(form.shelf_location) : null,
-      reference_url: form.reference_url.trim(),
-      thumbnail_url: form.thumbnail_url.trim(),
-    });
+    saveForm(form);
   };
 
   return (
@@ -220,6 +238,7 @@ export const ItemInspector: React.FC<Props> = ({
                   <div style={{ fontSize: "0.76rem", color: "var(--muted)", marginTop: 2 }}>
                     {cand.character_ko && `${cand.character_ko} · `}
                     {cand.series_ko && `${cand.series_ko} · `}
+                    {cand.provider === "gemini" ? "Gemini · " : cand.provider === "serpapi" ? "Lens · " : ""}
                     {cand.inferred_type} · {cand.source_domain}
                     {cand.url && (
                       <>
@@ -300,7 +319,13 @@ export const ItemInspector: React.FC<Props> = ({
           <select
             className="select"
             value={form.item_type}
-            onChange={(e) => setForm({ ...form, item_type: e.target.value })}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                item_type: e.target.value,
+                major_category: majorCategoryOf(e.target.value),
+              })
+            }
           >
             {ITEM_TYPES.map((t) => (
               <option key={t} value={t}>

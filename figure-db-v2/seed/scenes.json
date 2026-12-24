@@ -1,0 +1,81 @@
+[
+ {
+  "file": "living.webp",
+  "title": "거실 유리장 정면",
+  "width": 1460,
+  "height": 1506,
+  "boxes": [
+   {
+    "key": "serena",
+    "x": 170,
+    "y": 150,
+    "w": 155,
+    "h": 416,
+    "confidence": 0.88
+   },
+   {
+    "key": "rowen",
+    "x": 618,
+    "y": 126,
+    "w": 180,
+    "h": 440,
+    "confidence": 0.86
+   },
+   {
+    "key": "ria",
+    "x": 1082,
+    "y": 182,
+    "w": 156,
+    "h": 384,
+    "confidence": 0.91
+   },
+   {
+    "key": "kai",
+    "x": 218,
+    "y": 636,
+    "w": 145,
+    "h": 400,
+    "confidence": 0.9
+   },
+   {
+    "key": "mir",
+    "x": 570,
+    "y": 812,
+    "w": 235,
+    "h": 224,
+    "confidence": 0.9
+   },
+   {
+    "key": "nagi",
+    "x": 1066,
+    "y": 692,
+    "w": 127,
+    "h": 344,
+    "confidence": 0.87
+   },
+   {
+    "key": "gran",
+    "x": 298,
+    "y": 1106,
+    "w": 225,
+    "h": 288,
+    "confidence": 0.95
+   },
+   {
+    "key": "hound",
+    "x": 922,
+    "y": 1186,
+    "w": 242,
+    "h": 208,
+    "confidence": 0.93
+   }
+  ]
+ },
+ {
+  "file": "desk.webp",
+  "title": "책상 위 미니장",
+  "width": 1564,
+  "height": 1068,
+  "boxes": []
+ }
+]

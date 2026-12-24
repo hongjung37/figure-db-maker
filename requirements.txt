@@ -6,10 +6,12 @@ python-multipart>=0.0.20
 transformers>=4.49.0
 accelerate>=1.0.0
 pillow>=11.0.0
-opencv-python>=4.10.0
-ultralytics>=8.3.0
 rembg>=2.0.60
-onnxruntime>=1.20.0
+# 누끼(rembg) 실행기. onnxruntime과 onnxruntime-gpu는 함께 깔지 않는다.
+#  - GPU(기본): onnxruntime-gpu==1.22.0. CUDA 12 빌드라 PyTorch cu128이 가져온 CUDA/cuDNN을 그대로 쓴다.
+#    1.32.0은 CUDA 13 빌드여서 이 환경에서는 GPU를 못 쓰고 CPU로 돈다(2026-12-24 확인).
+#  - GPU가 없으면 이 줄 대신: onnxruntime>=1.20.0
+onnxruntime-gpu==1.22.0
 python-dotenv>=1.0.0
 google-genai>=1.0.0
 requests>=2.32.0

@@ -1,0 +1,3 @@
+# 테스트용. 본 설치(requirements.txt) 뒤에 설치한다.
+pytest>=8.0.0
+httpx>=0.27.0

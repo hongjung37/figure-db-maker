@@ -1,0 +1,170 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/hahmlet';
+
+@font-face {
+  font-family: 'SUIT';
+  src: url('@sun-typeface/suit/fonts/variable/woff2/SUIT-Variable.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* 낮: 전시장 벽. 밤: 진열장 조명만 켜 둔 방. 초록은 판유리 단면의 색이다. */
+:root {
+  color-scheme: light;
+  --wall: #edf1ef;
+  --panel: #ffffff;
+  --sunk: #e3e9e6;
+  --ink: #17211e;
+  --ink2: #4a5955;
+  --ink3: #687772;
+  --line: #d2dad7;
+  --line2: #b9c5c1;
+  --glass: #00755f;
+  --glass-mark: #00836c;
+  --glass-soft: #d8ece6;
+  --amber: #935406;
+  --amber-mark: #cf7f12;
+  --amber-soft: #f8e9d0;
+  --red: #b92f2d;
+  --red-soft: #f9dfdc;
+  --btn: #17211e;
+  --btn-ink: #ffffff;
+  --shade: 23 33 30;
+  --case: #f7faf9;
+  --case2: #d9e4e0;
+  --floor: #c3d6cf;
+  --edge: #9fc4b9;
+  --glow: rgb(255 255 255 / 0.9);
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --wall: #131a18;
+  --panel: #1b2523;
+  --sunk: #0e1412;
+  --ink: #e9efec;
+  --ink2: #aebcb7;
+  --ink3: #8b9b96;
+  --line: #2d3a37;
+  --line2: #465651;
+  --glass: #5cc9b1;
+  --glass-mark: #12a288;
+  --glass-soft: #17382f;
+  --amber: #e5ad5c;
+  --amber-mark: #cf8a20;
+  --amber-soft: #3b2c13;
+  --red: #f0918c;
+  --red-soft: #452220;
+  --btn: #f4e8cf;
+  --btn-ink: #1c1a14;
+  --shade: 0 0 0;
+  --case: #52625d;
+  --case2: #26322f;
+  --floor: #31433e;
+  --edge: #6f9a8e;
+  --glow: rgb(255 243 214 / 0.55);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-wall: var(--wall);
+  --color-panel: var(--panel);
+  --color-sunk: var(--sunk);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-ink3: var(--ink3);
+  --color-line: var(--line);
+  --color-line2: var(--line2);
+  --color-glass: var(--glass);
+  --color-glassmark: var(--glass-mark);
+  --color-glasssoft: var(--glass-soft);
+  --color-amber: var(--amber);
+  --color-ambermark: var(--amber-mark);
+  --color-ambersoft: var(--amber-soft);
+  --color-red: var(--red);
+  --color-redsoft: var(--red-soft);
+  --color-btn: var(--btn);
+  --color-btnink: var(--btn-ink);
+  --font-sans: 'SUIT', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font-display: 'Hahmlet Variable', 'Nanum Myeongjo', serif;
+  --radius-ctl: 5px;
+  /* 1440p와 4K 모니터를 100~150% 배율로 볼 때. 폭만 늘리지 않고 칸을 다시 나눈다. */
+  --breakpoint-wide: 137.5rem; /* 2200px. 다른 단계와 같은 rem이어야 순서가 맞는다 */
+}
+
+@layer base {
+  html { background: var(--wall); }
+  body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--ink);
+    background: var(--wall);
+    transition: background-color 0.35s, color 0.2s;
+    -webkit-font-smoothing: antialiased;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--glass-mark); outline-offset: 2px; border-radius: 3px; }
+  ::selection { background: var(--glass-soft); }
+  dialog { color: inherit; }
+  table { font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+@layer components {
+  .field {
+    width: 100%;
+    min-height: 38px;
+    padding: 6px 10px;
+    font-size: 14.5px;
+    background: var(--panel);
+    border: 1px solid var(--line2);
+    border-radius: var(--radius-ctl);
+    transition: border-color 0.15s;
+  }
+  .field:hover { border-color: var(--ink3); }
+  .field:focus { outline: 2px solid var(--glass-mark); outline-offset: -1px; border-color: transparent; }
+  .field[aria-invalid='true'] { border-color: var(--red); }
+  .field::placeholder { color: var(--ink3); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* 본문 폭. 1600px 언저리부터 화면을 따라 넓어진다 */
+  .page { margin-inline: auto; max-width: max(1480px, 94vw); }
+
+  /* 피규어가 서 있는 선반 한 줄 */
+  .shelf-line { position: relative; }
+  .shelf-line::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 7px;
+    top: var(--shelf-y);
+    background: linear-gradient(var(--panel), var(--edge) 30%, var(--floor));
+    border-radius: 1px;
+    box-shadow: 0 7px 10px -5px rgb(var(--shade) / 0.28);
+  }
+  .fig-shadow { filter: drop-shadow(2px 4px 3px rgb(var(--shade) / 0.22)); }
+  .photo-frame { background: #fff; padding: 3%; box-shadow: 0 1px 5px rgb(var(--shade) / 0.35); }
+}
+
+@keyframes sheet-in { from { transform: translateX(28px); opacity: 0; } }
+@keyframes pop-in { from { transform: translateY(6px) scale(0.985); opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes lamp { 0% { opacity: 0; } 18% { opacity: 0.8; } 26% { opacity: 0.25; } 100% { opacity: 1; } }
+
+dialog.sheet[open] { animation: sheet-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+dialog.modal[open] { animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+dialog::backdrop { background: rgb(10 16 14 / 0.45); animation: fade-in 0.2s; }
+.lamp { animation: lamp 0.7s ease-out both; }

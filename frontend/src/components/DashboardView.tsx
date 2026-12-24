@@ -15,6 +15,8 @@ interface Props {
   settings: SettingsStatus | null;
   onRefresh: () => Promise<void>;
   onError: (msg: string) => void;
+  /** 확정한 피규어는 지우기 전에 묻는다 (App이 맡는다) */
+  onDeleteItem: (itemId: string) => void;
 }
 
 export const DashboardView: React.FC<Props> = ({
@@ -23,6 +25,7 @@ export const DashboardView: React.FC<Props> = ({
   settings,
   onRefresh,
   onError,
+  onDeleteItem,
 }) => {
   const [filterType, setFilterType] = useState<string>("ALL");
   const [filterStatus, setFilterStatus] = useState<string>("confirmed");
@@ -35,6 +38,7 @@ export const DashboardView: React.FC<Props> = ({
   const [notionDbId, setNotionDbId] = useState("");
   const [includeExported, setIncludeExported] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [includeSimilar, setIncludeSimilar] = useState(false);
   const [exportResult, setExportResult] = useState<NotionExportResult | null>(null);
 
   const filteredItems = useMemo(() => {
@@ -88,15 +92,6 @@ export const DashboardView: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteItem = async (itemId: string) => {
-    try {
-      await api.deleteItem(itemId);
-      await onRefresh();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
   const handleNotionExport = async (e: React.FormEvent) => {
     e.preventDefault();
     setExporting(true);
@@ -108,6 +103,7 @@ export const DashboardView: React.FC<Props> = ({
         notion_token: notionToken.trim() || undefined,
         database_id: notionDbId.trim() || undefined,
         include_already_exported: includeExported,
+        include_similar: includeSimilar,
       });
       setExportResult(res);
       await onRefresh();
@@ -448,7 +444,7 @@ export const DashboardView: React.FC<Props> = ({
                     <button
                       type="button"
                       className="btn btn-sm btn-danger"
-                      onClick={() => handleDeleteItem(it.id)}
+                      onClick={() => onDeleteItem(it.id)}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -509,6 +505,14 @@ export const DashboardView: React.FC<Props> = ({
                 />
                 이미 Notion에 내보낸 항목도 다시 생성
               </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.84rem" }}>
+                <input
+                  type="checkbox"
+                  checked={includeSimilar}
+                  onChange={(e) => setIncludeSimilar(e.target.checked)}
+                />
+                Notion에 비슷한 행이 있어도 새로 생성
+              </label>
 
               {exportResult && (
                 <div
@@ -524,6 +528,28 @@ export const DashboardView: React.FC<Props> = ({
                     성공: <strong>{exportResult.exported.length}건</strong> · 건너뜀:{" "}
                     {exportResult.skipped.length}건 · 오류: {exportResult.errors.length}건
                   </div>
+                  {exportResult.skipped.some((s) => s.reason === "similar_exists") && (
+                    <div style={{ marginTop: 6, maxHeight: 160, overflowY: "auto" }}>
+                      비슷한 행이 이미 있어 만들지 않았습니다.
+                      <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                        {exportResult.skipped
+                          .filter((s) => s.reason === "similar_exists")
+                          .map((s) => (
+                            <li key={s.item_id}>
+                              {s.title} →{" "}
+                              <a href={s.notion_url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)" }}>
+                                {s.notion_title}
+                              </a>
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+                  )}
+                  {exportResult.warnings.map((w) => (
+                    <div key={w} style={{ marginTop: 6 }}>
+                      {w}
+                    </div>
+                  ))}
                   {exportResult.errors.length > 0 && (
                     <div style={{ color: "#fca5a5", marginTop: 6 }}>
                       {exportResult.errors[0].error}
