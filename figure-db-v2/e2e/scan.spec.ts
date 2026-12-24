@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { drag, getScene, makeScene, rect } from './helpers';
+import { drag, getFigure, getScene, makeFigure, makeScene, rect } from './helpers';
 
 const stage = (page: Page) => page.getByRole('application');
 const boxes = (page: Page) => page.locator('svg [data-box]');
@@ -125,4 +125,39 @@ test('10MB가 넘는 사진도 잘리지 않고 올라간다', async ({ request 
   const r = await request.post('/api/scenes', { multipart: { file: { name: 'big.png', mimeType: 'image/png', buffer: png } } });
   expect(r.status()).toBe(201);
   expect(await r.json()).toMatchObject({ width: w, height: h });
+});
+
+test('사진을 다시 열면 바꾼 제목과 다른 사진으로 옮긴 연결이 그대로다', async ({ page, request }) => {
+  const tag = `다시${Date.now() % 100000}`;
+  const f = await makeFigure(request, { name: tag, character: tag, status: 'owned' });
+  const [x, y] = [await makeScene(request, `${tag}가`), await makeScene(request, `${tag}나`)];
+  const box = (id: string, label: string, figureId: string | null, at = 100) => ({ id, x: at, y: 100, w: 200, h: 300, label, source: 'manual', confidence: null, figureId });
+  await request.put(`/api/scenes/${x.id}/boxes`, { data: [box(`xa-${x.id}`, tag, f.id), box(`xb-${x.id}`, '다른 박스', null, 500)] });
+  await request.put(`/api/scenes/${y.id}/boxes`, { data: [box(`ya-${y.id}`, '빈 박스', null)] });
+  // 새로고침 없이 화면 안에서만 오간다
+  const open = async (id: string) => {
+    await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('link', { name: '사진 스캔' }).click();
+    await page.locator(`a[href^="/scan/${id}"]`).first().click();
+    await page.getByRole('button', { name: '편집', exact: true }).click();
+  };
+  const title = page.getByLabel('사진 제목');
+  await page.goto('/scan');
+  await open(x.id);
+  await title.fill(`${tag} 새 제목`);
+  await title.press('Enter');
+  await expect.poll(async () => (await getScene(request, x.id)).title).toBe(`${tag} 새 제목`);
+
+  await open(y.id);
+  await page.getByRole('button', { name: /빈 박스/ }).click();
+  await page.getByLabel('연결할 피규어 찾기').fill(tag);
+  await page.getByLabel('연결할 피규어 찾기').press('Enter');
+  await expect.poll(async () => (await getFigure(request, f.id))?.box?.sceneId).toBe(y.id);
+
+  await open(x.id);
+  await expect(title).toHaveValue(`${tag} 새 제목`);
+  await page.getByRole('button', { name: /다른 박스/ }).click();
+  await stage(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await getScene(request, x.id)).boxes.find((b) => b.label === '다른 박스')?.x).toBe(501);
+  expect((await getFigure(request, f.id))?.box?.sceneId).toBe(y.id);
 });

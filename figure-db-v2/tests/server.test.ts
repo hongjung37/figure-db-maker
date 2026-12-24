@@ -84,6 +84,35 @@ describe('피규어', () => {
     expect((await get()).payments.map((p) => p.amount)).toEqual([100, 1900]);
     await deleteFigures(db, [id]);
   });
+  it('직접 적은 구매 내역은 지우거나 바꾸지 않는다', async () => {
+    const paid = { kind: 'full' as const, amount: 5000, dueDate: null, paidDate: '2026-03-01' };
+    const due = { kind: 'full' as const, amount: 7000, dueDate: '2026-09-01', paidDate: null };
+    const ids = await createFigures(db, [
+      { name: '예약, 미리 냄', status: 'preorder', price: 5000, payments: [paid] },
+      { name: '예약, 낼 돈', status: 'preorder', payments: [due] },
+      { name: '구매일 모름', status: 'owned', price: 5000, payments: [paid] },
+      { name: '값이 다름', status: 'owned', price: 9000, purchaseDate: '2026-03-01', payments: [paid] },
+    ]);
+    const pays = async () => (await Promise.all(ids.map((id) => listFigures(db, [id])))).map(([f]) => f.payments);
+    const want = [[paid], [due], [paid], [paid]];
+    expect(await pays()).toMatchObject(want);
+    await updateFigures(db, ids, { note: '메모' });
+    await updateFigures(db, ids, { price: 8000 });
+    expect(await pays()).toMatchObject(want);
+    await deleteFigures(db, ids);
+  });
+  it('배송비를 더해도 구매 내역이 남고, 나눠 낸 내역을 적으면 그것으로 바뀐다', async () => {
+    const [id] = await createFigures(db, [{ name: '배송비', status: 'owned', price: 1000, purchaseDate: '2026-01-02' }]);
+    const get = async () => (await listFigures(db, [id]))[0].payments.map((p) => [p.kind, p.amount]);
+    const pay = (kind: 'shipping' | 'deposit' | 'balance', amount: number) => ({ kind, amount, dueDate: null, paidDate: '2026-01-03' });
+    await updateFigures(db, [id], { payments: [pay('shipping', 30)] });
+    expect(await get()).toEqual([['full', 1000], ['shipping', 30]]);
+    await updateFigures(db, [id], { price: 2000 });
+    expect(await get()).toEqual([['full', 2000], ['shipping', 30]]);
+    await updateFigures(db, [id], { payments: [pay('deposit', 500), pay('balance', 1500), pay('shipping', 30)] });
+    expect(await get()).toEqual([['deposit', 500], ['balance', 1500], ['shipping', 30]]);
+    await deleteFigures(db, [id]);
+  });
   it('삭제를 되돌리면 결제, 배치, 박스 연결까지 돌아온다', async () => {
     const f = (await listFigures(db)).find((x) => x.box && x.placement)!;
     const removed = await deleteFigures(db, [f.id, '없는것']);
@@ -97,6 +126,15 @@ describe('피규어', () => {
     await updateFigures(db, [f.id], { status: 'sold' });
     expect((await listFigures(db, [f.id]))[0].placement).toBeNull();
     await updateFigures(db, [f.id], { status: 'owned' });
+  });
+  it('여럿을 판매로 바꿨다가 되돌리면 있던 자리로 돌아온다', async () => {
+    const two = (await listFigures(db)).filter((x) => x.placement).slice(0, 2);
+    const ids = two.map((f) => f.id);
+    const { updated, lifted } = await updateFigures(db, [...ids, '없는것'], { status: 'sold' });
+    expect(updated).toBe(2);
+    expect((await listFigures(db, ids)).map((f) => f.placement)).toEqual([null, null]);
+    expect((await updateFigures(db, ids, { status: 'owned' }, lifted)).lifted).toEqual([]);
+    for (const f of two) expect((await listFigures(db, [f.id]))[0].placement).toEqual(f.placement);
   });
 });
 
@@ -158,6 +196,27 @@ describe('진열장', () => {
     expect((await listCabinets(db)).flatMap((c) => c.placements).filter((p) => p.figureId === fs2[0].id)).toHaveLength(1);
     await updateCabinet(db, id, { name: '시험', width: 50, depth: 30, finish: 'white', tiers: [t2] });
     expect((await mine()).placements.map((p) => p.figureId)).toEqual([fs2[1].id]);
+  });
+  it('다른 장에서 가져온 것을 되돌리면 그 장의 원래 자리로 가고, 그 사이 생긴 것은 덮지 않는다', async () => {
+    const tiers = [{ id: 'x', height: 30, cells: 1 }];
+    const [a, b] = [await createCabinet(db, { name: '가', width: 50, depth: 30, finish: 'white', tiers }), await createCabinet(db, { name: '나', width: 50, depth: 30, finish: 'white', tiers })];
+    const tier = async (id: string) => (await listCabinets(db)).find((c) => c.id === id)!.tiers[0].id;
+    const at = async (id: string) => (await listCabinets(db)).find((c) => c.id === id)!.placements;
+    const [f] = await createFigures(db, [{ name: '옮길 것', status: 'owned' }]);
+    const home = { figureId: f, tierId: await tier(b), x: 7, z: 3 };
+    await savePlacements(db, b, [home]);
+    await savePlacements(db, a, [{ figureId: f, tierId: await tier(a), x: 0, z: 0 }]);
+    expect(await at(b)).toEqual([]);
+    await savePlacements(db, a, [], [home]);
+    expect([await at(a), await at(b)]).toEqual([[], [home]]);
+    // 이미 놓여 있거나, 층이 없거나, 보유 중이 아니면 그대로 둔다
+    await savePlacements(db, a, [], [{ ...home, x: 40 }]);
+    expect(await at(b)).toEqual([home]);
+    await savePlacements(db, b, []);
+    await savePlacements(db, a, [], [{ ...home, tierId: '없는층' }]);
+    await updateFigures(db, [f], { status: 'sold' }, [home]);
+    expect([await at(a), await at(b)]).toEqual([[], []]);
+    await deleteFigures(db, [f]);
   });
 });
 

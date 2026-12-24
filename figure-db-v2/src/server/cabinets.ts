@@ -5,6 +5,8 @@ import type { cabinetInput } from '@/lib/validate';
 import type { Db } from './db';
 import { cabinets, figures, placements, tiers } from './schema';
 
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
 export async function listCabinets(db: Db): Promise<Cabinet[]> {
   const cabs = await db.select().from(cabinets).orderBy(asc(cabinets.sort), asc(cabinets.id));
   const ts = await db.select().from(tiers).orderBy(asc(tiers.sort));
@@ -44,8 +46,20 @@ export async function updateCabinet(db: Db, id: string, input: CabinetInput): Pr
   });
 }
 
-/** 이 진열장의 배치를 통째로 바꾼다. 다른 진열장에 있던 피규어를 놓으면 옮겨 온다. */
-export async function savePlacements(db: Db, cabinetId: string, list: Placement[]): Promise<Placement[]> {
+/** 원래 자리로 돌려놓는다. 그 사이 팔았거나, 다른 곳에 놓았거나, 층이 사라졌으면 그대로 둔다. */
+export async function putBack(tx: Tx, list: Placement[]): Promise<void> {
+  for (const { figureId, tierId, x, z } of list) {
+    const [f] = await tx.select({ id: figures.id }).from(figures).where(and(eq(figures.id, figureId), eq(figures.status, 'owned')));
+    const [t] = await tx.select({ id: tiers.id }).from(tiers).where(eq(tiers.id, tierId));
+    if (f && t) await tx.insert(placements).values({ figureId, tierId, x, z }).onConflictDoNothing();
+  }
+}
+
+/**
+ * 이 진열장의 배치를 통째로 바꾼다. 다른 진열장에 있던 피규어를 놓으면 옮겨 온다.
+ * back은 옮겨 온 것을 되돌릴 때, 다른 진열장에 있던 원래 자리.
+ */
+export async function savePlacements(db: Db, cabinetId: string, list: Placement[], back: Placement[] = []): Promise<Placement[]> {
   return db.transaction(async (tx) => {
     const own = (await tx.select({ id: tiers.id }).from(tiers).where(eq(tiers.cabinetId, cabinetId))).map((t) => t.id);
     if (!own.length) return [];
@@ -59,6 +73,7 @@ export async function savePlacements(db: Db, cabinetId: string, list: Placement[
       await tx.delete(placements).where(inArray(placements.figureId, ok.map((p) => p.figureId)));
       await tx.insert(placements).values(ok.map(({ figureId, tierId, x, z }) => ({ figureId, tierId, x, z })));
     }
+    await putBack(tx, back);
     return ok;
   });
 }

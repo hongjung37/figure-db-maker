@@ -1,20 +1,54 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import type { Cabinet, FigureView, Scene, SceneSummary } from '@/lib/domain';
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/validate';
 import { api, errorText } from './api';
+import { flushSaves, savesSettled } from './autosave';
 import { toast } from './toast';
 
-export const useFigures = () => useQuery({ queryKey: ['figures'], queryFn: () => api<FigureView[]>('/api/figures') }).data ?? [];
-export const useCabinets = () => useQuery({ queryKey: ['cabinets'], queryFn: () => api<Cabinet[]>('/api/cabinets') }).data ?? [];
-export const useScenes = () => useQuery({ queryKey: ['scenes'], queryFn: () => api<SceneSummary[]>('/api/scenes') }).data ?? [];
-export const useScene = (id: string) => useQuery({ queryKey: ['scene', id], queryFn: () => api<Scene>(`/api/scenes/${id}`), retry: false });
-export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<Settings>('/api/settings') }).data ?? DEFAULT_SETTINGS;
+/** 진행 중인 자동 저장이 끝난 뒤에 읽는다. 저장하기 전의 값이 화면에 되돌아오지 않게 한다. */
+const read = <T>(url: string) => async () => {
+  await savesSettled();
+  return api<T>(url);
+};
+/** 여러 화면이 함께 쓰는 목록. 보고 있는 화면이 없을 때도 다시 읽을 수 있도록 AppShell이 등록한다. */
+export const SHARED = {
+  figures: read<FigureView[]>('/api/figures'),
+  cabinets: read<Cabinet[]>('/api/cabinets'),
+  scenes: read<SceneSummary[]>('/api/scenes'),
+  settings: read<Settings>('/api/settings'),
+};
+export const useFigures = () => useQuery({ queryKey: ['figures'], queryFn: SHARED.figures }).data ?? [];
+export const useCabinets = () => useQuery({ queryKey: ['cabinets'], queryFn: SHARED.cabinets }).data ?? [];
+/** 배치 화면은 받은 목록에서 시작해 통째로 저장한다. 바뀐 줄 알면서 아직 다시 읽지 못한 목록이면 ready가 아니다. */
+export function useFreshCabinets() {
+  const qc = useQueryClient();
+  const [old] = useState(() => !!qc.getQueryState(['cabinets'])?.isInvalidated);
+  const q = useQuery({ queryKey: ['cabinets'], queryFn: SHARED.cabinets });
+  return { cabinets: q.data ?? [], ready: !old || q.isFetchedAfterMount || q.isError };
+}
+export const useScenes = () => useQuery({ queryKey: ['scenes'], queryFn: SHARED.scenes }).data ?? [];
+export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: SHARED.settings }).data ?? DEFAULT_SETTINGS;
+/**
+ * 편집기는 받은 값에서 시작해 박스 전체를 저장한다. 전에 본 값을 주면 그 사이 바뀐 연결을 덮어쓰므로,
+ * 열 때마다 새로 읽고 그것만 준다.
+ */
+export function useScene(id: string) {
+  const q = useQuery({ queryKey: ['scene', id], queryFn: read<Scene>(`/api/scenes/${id}`), retry: false, refetchOnMount: 'always' });
+  return { data: q.isFetchedAfterMount && q.isSuccess ? q.data : undefined, error: q.error };
+}
 
-/** 연결 관계가 서로 얽혀 있어 바뀌면 전부 다시 읽는다. 로컬 DB라 부담이 없다. */
+/**
+ * 연결 관계가 서로 얽혀 있어 바뀌면 전부 다시 읽는다. 로컬 DB라 부담이 없다.
+ * 지금 화면에 없는 목록도 읽어 둔다. 옛 배치를 들고 있다가 배치 화면을 열면 그것으로 덮어쓰게 된다.
+ */
 export function useRefresh() {
   const qc = useQueryClient();
-  return () => Promise.all(['figures', 'cabinets', 'scenes', 'scene', 'shares'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  return () => Promise.all([
+    ...['figures', 'cabinets', 'scenes'].map((k) => qc.invalidateQueries({ queryKey: [k], refetchType: 'all' })),
+    ...['scene', 'shares'].map((k) => qc.invalidateQueries({ queryKey: [k] })),
+  ]);
 }
 
 export function usePatchFigure() {
@@ -51,6 +85,7 @@ export function useDeleteFigures() {
           label: '되돌리기',
           run: async () => {
             try {
+              await flushSaves();
               await api('/api/figures/restore', { method: 'POST', json: removed });
               await refresh();
               toast('되돌렸습니다');

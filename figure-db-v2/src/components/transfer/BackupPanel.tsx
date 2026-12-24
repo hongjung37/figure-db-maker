@@ -4,6 +4,8 @@ import { clsx } from 'clsx';
 import { CircleAlert, Download, FileArchive, History, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, errorText } from '@/client/api';
+import { flushSaves } from '@/client/autosave';
+import { useRefresh } from '@/client/data';
 import { toast } from '@/client/toast';
 import type { BackupInfo, BackupReview, GroupDiff, SavedBackup } from '@/lib/backup';
 import { Button, IconButton, Modal } from '../ui';
@@ -14,6 +16,7 @@ const moment = (iso: string) => new Date(iso).toLocaleString('ko-KR', { year: 'n
 
 export function BackupPanel() {
   const qc = useQueryClient();
+  const refresh = useRefresh();
   const { data: info, error: infoError } = useQuery({ queryKey: ['backup'], queryFn: () => api<BackupInfo>('/api/backup'), staleTime: 0 });
   const input = useRef<HTMLInputElement>(null);
   const [review, setReview] = useState<BackupReview | null>(null);
@@ -42,8 +45,11 @@ export function BackupPanel() {
   async function restore(r: BackupReview) {
     setBusy('restore');
     try {
+      // 방금 떠난 화면의 저장이 복원한 뒤에 도착하면 안 된다
+      await flushSaves();
       await api(`/api/backup/restore/${r.token}`, { method: 'POST', json: { fingerprint: r.fingerprint } });
       setReview(null);
+      await refresh();
       await qc.invalidateQueries();
       toast('복원했습니다. 바로 전 상태는 아래 저장본에 있습니다');
     } catch (e) {

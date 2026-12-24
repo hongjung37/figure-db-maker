@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '@/client/api';
-import { useAutosave } from '@/client/autosave';
+import { track, useAutosave } from '@/client/autosave';
 import { useFigures, useRefresh, useScene } from '@/client/data';
 import { dialogOpen, isTyping, useHistory } from '@/client/history';
 import { toast } from '@/client/toast';
@@ -80,16 +80,7 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
     void qc.invalidateQueries({ queryKey: ['figures'] });
     void qc.invalidateQueries({ queryKey: ['scenes'] });
   }, [id, qc]), { delay: 500, onError: (e) => toast(`저장하지 못했습니다. ${errorText(e)}`, { tone: 'error' }) });
-  const first = useRef(boxes);
-  useEffect(() => {
-    // 저장 전에 나갔다가 바로 돌아와도 편집하던 상태에서 이어지게 한다
-    if (boxes !== first.current) qc.setQueryData<Scene>(['scene', id], (s) => s && { ...s, boxes });
-    first.current = boxes;
-  }, [boxes, id, qc]);
-  useEffect(() => () => {
-    abort.current?.abort();
-    void flush().catch(() => {}).then(() => qc.invalidateQueries({ queryKey: ['scene', id] }));
-  }, [flush, id, qc]);
+  useEffect(() => () => abort.current?.abort(), []);
 
   // ───────── 화면 맞춤과 확대
   const fitView = useCallback((): View | null => {
@@ -322,11 +313,14 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
     toast(`썸네일 ${ok}개를 저장했습니다`);
   }
 
+  const named = useRef(scene.title);
   const rename = async () => {
     const t = title.trim();
-    if (!t) return setTitle(scene.title);
+    // 칸을 눌렀다가 그냥 나온 것까지 저장하지 않는다
+    if (!t || t === named.current) return setTitle(named.current);
     try {
-      await api(`/api/scenes/${id}`, { method: 'PATCH', json: { title: t } });
+      await track(api(`/api/scenes/${id}`, { method: 'PATCH', json: { title: t } }));
+      named.current = t;
       void qc.invalidateQueries({ queryKey: ['scenes'] });
     } catch (e) {
       toast(errorText(e), { tone: 'error' });

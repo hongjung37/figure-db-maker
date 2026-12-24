@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { ImagePlus, MapPin, Plus, ScanSearch, Search, Trash2, TriangleAlert, X } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import { api, errorText } from '@/client/api';
 import { useCabinets, useDeleteFigures, useFigures, useRefresh, useScenes } from '@/client/data';
 import { toast } from '@/client/toast';
@@ -11,6 +12,7 @@ import { useUi, type NewPreset } from '@/client/ui-state';
 import { CATEGORIES, CATEGORY_LABEL, displayName, PAYMENT_KINDS, PAYMENT_LABEL, SCALE_PRESETS, STATUS_LABEL, STATUSES, todayISO, won, type Category, type FigureView, type PaymentKind, type Status } from '@/lib/domain';
 import { compareFigures } from '@/lib/duplicates';
 import { parseMoney } from '@/lib/io';
+import { autoPurchase } from '@/lib/purchase';
 import { figureCreate } from '@/lib/validate';
 import type { ProductHit } from '@/providers/types';
 import { FigureArt } from './FigureArt';
@@ -77,11 +79,15 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
   const refresh = useRefresh();
   const remove = useDeleteFigures();
   const [d, setD] = useState<Draft>(() => toDraft(figure ?? preset?.values));
-  const [pays, setPays] = useState<PayDraft[]>(() => (figure?.payments ?? []).filter((p) => !(p.kind === 'full' && figure!.payments.length === 1)).map((p) => ({ key: ++payKey, kind: p.kind, amount: p.amount.toLocaleString('ko-KR'), dueDate: p.dueDate ?? '', paidDate: p.paidDate ?? '' })));
+  // 구매가와 구매일로 저절로 만든 건은 보여 주지 않는다. 직접 적은 것은 모두 보여 줘야 저장할 때 빠지지 않는다
+  const [written] = useState(() => (figure?.payments ?? []).filter((p) => p !== autoPurchase(figure!, figure!.payments)));
+  const [pays, setPays] = useState<PayDraft[]>(() => written.map((p) => ({ key: ++payKey, kind: p.kind, amount: p.amount.toLocaleString('ko-KR'), dueDate: p.dueDate ?? '', paidDate: p.paidDate ?? '' })));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<{ blob: File; url: string } | null>(null);
-  const [asking, setAsking] = useState(false);
+  /** 쓰던 내용을 버릴지 묻는 중. go는 버리면 갈 곳 */
+  const [asking, setAsking] = useState<{ go?: string } | null>(null);
+  const router = useRouter();
   const usePhoto = async (url: string) => setFile({ blob: new File([await (await fetch(url)).blob()], 'product.webp', { type: 'image/webp' }), url });
   const initial = useRef(JSON.stringify([d, pays.map(({ key: _k, ...p }) => p)]));
   const dirty = JSON.stringify([d, pays.map(({ key: _k, ...p }) => p)]) !== initial.current || !!file;
@@ -90,7 +96,13 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
     setD((p) => ({ ...p, [k]: v }));
     setErrors(({ [k]: _drop, ...rest }) => rest);
   };
-  const close = () => (dirty && !busy ? setAsking(true) : closeSheet());
+  const close = () => (dirty && !busy ? setAsking({}) : closeSheet());
+  const follow = (go: string) => (e: MouseEvent) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // 새 탭으로 열면 이 화면은 그대로다
+    if (!dirty || busy) return closeSheet();
+    e.preventDefault();
+    setAsking({ go });
+  };
 
   const dups = useMemo(() => {
     const me = { id: figure?.id ?? '', name: d.name || d.character, character: d.character, series: d.series, manufacturer: d.manufacturer, scale: d.scale, category: d.category, status: d.status };
@@ -117,9 +129,8 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
     setBusy(true);
     try {
       let saved: FigureView;
-      // 결제 내역을 비웠고 원래도 자동 생성분뿐이었다면 서버의 자동 동기화에 맡긴다
-      const sendPays = pays.length || (figure?.payments ?? []).some((p) => p.kind !== 'full') || (figure?.payments.length ?? 0) > 1;
-      const body = { ...values, ...(sendPays ? { payments } : {}) };
+      // 직접 적은 내역이 없었고 지금도 없으면 보내지 않고, 서버가 구매가와 구매일로 맞추게 둔다
+      const body = { ...values, ...(pays.length || written.length ? { payments } : {}) };
       if (figure) saved = await api<FigureView>(`/api/figures/${figure.id}`, { method: 'PATCH', json: body });
       else saved = await api<FigureView>('/api/figures', { method: 'POST', json: { ...body, art: d.art, boxId: preset?.boxId } });
       if (file) {
@@ -146,6 +157,8 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
   const cab = figure?.placement && cabinets.find((c) => c.id === figure.placement!.cabinetId);
   const tierNo = cab ? cab.tiers.findIndex((t) => t.id === figure!.placement!.tierId) + 1 : 0;
   const scene = figure?.box && scenes.find((s) => s.id === figure.box!.sceneId);
+  const toCab = cab ? `/planner?cabinet=${cab.id}&figure=${figure!.id}` : '';
+  const toScene = scene ? `/scan/${scene.id}?box=${figure!.box!.id}` : '';
   const text = (k: (typeof TEXT)[number], label: string, extra: { list?: string[]; placeholder?: string; className?: string } = {}) => (
     <Field label={label} error={errors[k]} className={extra.className}>
       {(p) => (
@@ -176,8 +189,8 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
         asking ? (
           <>
             <span className="mr-auto text-[14px] font-semibold">저장하지 않은 내용이 있습니다</span>
-            <Button onClick={() => setAsking(false)}>계속 쓰기</Button>
-            <Button variant="danger" onClick={closeSheet}>버리고 닫기</Button>
+            <Button onClick={() => setAsking(null)}>계속 쓰기</Button>
+            <Button variant="danger" onClick={() => { closeSheet(); if (asking.go) router.push(asking.go); }}>{asking.go ? '버리고 이동' : '버리고 닫기'}</Button>
           </>
         ) : (
           <>
@@ -326,11 +339,11 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
           <section className="space-y-1 border-t border-line pt-4 text-[14px]">
             <p className="flex items-center gap-2">
               <MapPin size={16} className="text-ink3" aria-hidden />
-              {cab ? <Link className="font-semibold underline underline-offset-4" href={`/planner?cabinet=${cab.id}&figure=${figure.id}`} onClick={closeSheet}>{cab.name} {tierNo}층</Link> : <span className="text-ink2">{figure.location ? `위치 ${figure.location}` : figure.status === 'owned' ? '아직 진열장에 놓지 않았습니다' : '보유 중일 때 진열할 수 있습니다'}</span>}
+              {cab ? <Link className="font-semibold underline underline-offset-4" href={toCab} onClick={follow(toCab)}>{cab.name} {tierNo}층</Link> : <span className="text-ink2">{figure.location ? `위치 ${figure.location}` : figure.status === 'owned' ? '아직 진열장에 놓지 않았습니다' : '보유 중일 때 진열할 수 있습니다'}</span>}
             </p>
             <p className="flex items-center gap-2">
               <ScanSearch size={16} className="text-ink3" aria-hidden />
-              {scene ? <Link className="font-semibold underline underline-offset-4" href={`/scan/${scene.id}?box=${figure.box!.id}`} onClick={closeSheet}>{scene.title}에서 보기</Link> : <span className="text-ink2">연결된 진열장 사진이 없습니다</span>}
+              {scene ? <Link className="font-semibold underline underline-offset-4" href={toScene} onClick={follow(toScene)}>{scene.title}에서 보기</Link> : <span className="text-ink2">연결된 진열장 사진이 없습니다</span>}
             </p>
           </section>
         )}

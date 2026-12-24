@@ -11,7 +11,7 @@ export const PATCH = route<C>(async (req, { params }) => {
   const { id } = await params;
   const patch = await readJson(req, figureUpdate);
   const db = await getDb();
-  if (!(await updateFigures(db, [id], patch))) return fail('이미 삭제된 피규어입니다.', 404);
+  if (!(await updateFigures(db, [id], patch)).updated) return fail('이미 삭제된 피규어입니다.', 404);
   return json((await listFigures(db, [id]))[0]);
 });
 export const DELETE = route<C>(async (_req, { params }) => {

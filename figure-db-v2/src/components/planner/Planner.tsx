@@ -11,6 +11,7 @@ import { dialogOpen, isTyping, useHistory } from '@/client/history';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
 import { displayName, type Cabinet, type FigureView, type Placement } from '@/lib/domain';
+import { cameFrom, follow, samePlacements, type Layout } from '@/lib/layout';
 import { arrange, checkPlacements, dimsOf, efficiency, snap, STRATEGY_LABEL, type Dims, type Strategy } from '@/lib/planner';
 import { josa, searchScore } from '@/lib/text';
 import { cabinetSize, CabinetView } from '../CabinetView';
@@ -39,12 +40,14 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
   const figures = useFigures();
   const cabinets = useCabinets();
   const { openFigure } = useUi();
-  const hist = useHistory<Placement[]>(cabinet.placements);
-  const list = hist.value;
+  const hist = useHistory<Layout>({ here: cabinet.placements, away: [] });
+  const { set, sync } = hist;
+  const layout = hist.value;
+  const list = layout.here;
   const byId = useMemo(() => new Map(figures.map((f) => [f.id, f])), [figures]);
   const dims = useMemo(() => new Map<string, Dims>(figures.map((f) => [f.id, dimsOf(f)])), [figures]);
   const owned = useMemo(() => figures.filter((f) => f.status === 'owned'), [figures]);
-  const elsewhere = useMemo(() => new Map(cabinets.filter((c) => c.id !== cabinet.id).flatMap((c) => c.placements.map((p) => [p.figureId, c.name] as const))), [cabinets, cabinet.id]);
+  const elsewhere = useMemo(() => new Map(cabinets.filter((c) => c.id !== cabinet.id).flatMap((c) => c.placements.map((p) => [p.figureId, { name: c.name, at: p }] as const))), [cabinets, cabinet.id]);
   const [selected, setSelected] = useState<string | null>(initialFigure && list.some((p) => p.figureId === initialFigure) ? initialFigure : null);
   const [tierId, setTierId] = useState(() => list.find((p) => p.figureId === initialFigure)?.tierId ?? cabinet.tiers[0].id);
   const [q, setQ] = useState('');
@@ -62,37 +65,50 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
   const free = owned.filter((f) => !placed.has(f.id) && !elsewhere.has(f.id));
 
   // ───────── 저장
-  const { state, flush, latest } = useAutosave(list, useCallback(async (want: Placement[]) => {
-    await api(`/api/cabinets/${cabinet.id}/placements`, { method: 'PUT', keepalive: true, json: want });
+  /** 여기에 놓은 채로 저장한 적이 있어, 되돌리면 서버에서도 원래 자리로 보내야 하는 것 */
+  const taken = useRef(new Set<string>());
+  const { state, flush, rebase, latest } = useAutosave(layout, useCallback(async (want: Layout) => {
+    const back = want.away.filter((p) => taken.current.has(p.figureId));
+    for (const p of want.here) taken.current.add(p.figureId);
+    await api(`/api/cabinets/${cabinet.id}/placements`, { method: 'PUT', keepalive: true, json: { placements: want.here, back } });
+    for (const p of back) taken.current.delete(p.figureId);
     void qc.invalidateQueries({ queryKey: ['figures'] });
     void qc.invalidateQueries({ queryKey: ['cabinets'] });
   }, [cabinet.id, qc]), { delay: 400, onError: saveFailed });
-  const first = useRef(list);
+  /** 화면 쪽 데이터에 마지막으로 적었거나 거기서 받은 배치. 이것과 다르면 밖에서 바뀐 것이다 */
+  const known = useRef(cabinet.placements);
+  // 삭제, 판매, 그 되돌리기, 다른 탭의 변경처럼 이 화면 밖에서 바뀐 배치를 받아들인다. 받지 않으면 다음 저장이 그것을 지운다
   useEffect(() => {
-    if (list === first.current) return;
-    first.current = list;
+    const now = cabinet.placements;
+    if (samePlacements(now, known.current)) return;
+    const c = rebase((saved) => follow(saved.here, now));
+    if (!c) return;
+    known.current = now;
+    sync(c);
+  }, [cabinet.placements, rebase, sync]);
+  const first = useRef(layout);
+  useEffect(() => {
+    if (layout === first.current) return;
+    first.current = layout;
+    known.current = layout.here;
     // 저장이 끝나기 전에 다른 진열장이나 홈으로 가도 방금 놓은 모습이 보이도록 화면 쪽 데이터를 먼저 맞춘다
-    const here = new Set(list.map((p) => p.figureId));
-    qc.setQueryData<Cabinet[]>(['cabinets'], (l) => l?.map((c) => ({ ...c, placements: c.id === cabinet.id ? list : c.placements.filter((p) => !here.has(p.figureId)) })));
-  }, [list, qc, cabinet.id]);
-  // 다른 화면에서 삭제하거나 판매로 바꾼 피규어는 배치에서도 뺀다
-  useEffect(() => {
-    if (!figures.length) return;
-    const ok = latest.current.filter((p) => byId.get(p.figureId)?.status === 'owned');
-    if (ok.length !== latest.current.length) hist.replace(ok);
-  }, [byId, figures.length, hist]);
+    const ours = new Set([...layout.here, ...layout.away].map((p) => p.figureId));
+    qc.setQueryData<Cabinet[]>(['cabinets'], (l) => l?.map((c) => ({ ...c, placements: c.id === cabinet.id ? layout.here : [...c.placements.filter((p) => !ours.has(p.figureId)), ...layout.away.filter((p) => c.tiers.some((t) => t.id === p.tierId))] })));
+  }, [layout, qc, cabinet.id]);
 
+  const setHere = useCallback((here: Placement[]) => set({ ...latest.current, here }), [set, latest]);
   const put = useCallback((p: Placement) => {
-    hist.set([...latest.current.filter((x) => x.figureId !== p.figureId), p]);
+    const other = elsewhere.get(p.figureId);
+    const not = (x: Placement) => x.figureId !== p.figureId;
+    set({ here: [...latest.current.here.filter(not), p], away: latest.current.away.filter(not) }, other && cameFrom(other.at));
     setSelected(p.figureId);
     setTierId(p.tierId);
-    const other = elsewhere.get(p.figureId);
-    if (other) toast(`${josa(name(p.figureId), '을/를')} ${other}에서 옮겨 왔습니다`);
-  }, [hist, elsewhere, name]);
+    if (other) toast(`${josa(name(p.figureId), '을/를')} ${other.name}에서 옮겨 왔습니다`);
+  }, [set, latest, elsewhere, name]);
   const take = useCallback((id: string) => {
-    hist.set(latest.current.filter((x) => x.figureId !== id));
+    setHere(latest.current.here.filter((x) => x.figureId !== id));
     setSelected((s) => (s === id ? null : s));
-  }, [hist]);
+  }, [setHere, latest]);
 
   // ───────── 끌어 놓기
   const target = useCallback((d: Drag): Placement | null => {
@@ -109,9 +125,9 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
     if (!best) return null;
     const tier = cabinet.tiers.find((t) => t.id === best.el.dataset.tier)!;
     const x = ((d.px - best.r.left) / best.r.width) * cabinet.width - s.w * d.gx;
-    const old = latest.current.find((p) => p.figureId === d.id);
+    const old = latest.current.here.find((p) => p.figureId === d.id);
     const z = old?.tierId === tier.id ? old.z : Math.max(0, (cabinet.depth - s.d) / 2);
-    return snap(cabinet, tier, latest.current, dims, { figureId: d.id, tierId: tier.id, x, z });
+    return snap(cabinet, tier, latest.current.here, dims, { figureId: d.id, tierId: tier.id, x, z });
   }, [cabinet, dims]);
   const start = (id: string, e: React.PointerEvent, from: Drag['from']) => {
     if (e.button !== 0) return;
@@ -136,13 +152,13 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
       if (!d.active) {
         if (d.from === 'shelf') {
           setSelected(d.id);
-          const here = latest.current.find((x) => x.figureId === d.id);
+          const here = latest.current.here.find((x) => x.figureId === d.id);
           if (here) setTierId(here.tierId);
         } else if (d.touch) drop(d.id); // 손가락으로는 끌기 어려우니 톡 치면 빈자리에 놓는다
         return;
       }
       const to = t(d);
-      const old = latest.current.find((x) => x.figureId === d.id);
+      const old = latest.current.here.find((x) => x.figureId === d.id);
       if (to && !(old && old.tierId === to.tierId && Math.abs(old.x - to.x) < 0.05)) p(to);
       else if (!to && d.from === 'shelf') k(d.id);
     };
@@ -181,7 +197,7 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
       if (mod && k === 'z') return stop(), e.shiftKey ? hist.redo() : hist.undo();
       if (mod && k === 'y') return stop(), hist.redo();
       if (mod || e.altKey || !selected) return;
-      const p = latest.current.find((x) => x.figureId === selected);
+      const p = latest.current.here.find((x) => x.figureId === selected);
       const s = dims.get(selected);
       if (!p || !s) return;
       if (k === 'escape') return setSelected(null);
@@ -189,17 +205,17 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
       const step = e.shiftKey ? 5 : 0.5;
       const cl = (v: number, max: number) => Math.round(Math.max(0, Math.min(Math.max(0, max), v)) * 10) / 10;
       const next = { arrowleft: { ...p, x: cl(p.x - step, cabinet.width - s.w) }, arrowright: { ...p, x: cl(p.x + step, cabinet.width - s.w) }, arrowup: { ...p, z: cl(p.z + step, cabinet.depth - s.d) }, arrowdown: { ...p, z: cl(p.z - step, cabinet.depth - s.d) } }[k];
-      if (next) return stop(), hist.set(latest.current.map((x) => (x.figureId === selected ? next : x)));
+      if (next) return stop(), setHere(latest.current.here.map((x) => (x.figureId === selected ? next : x)));
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
-  }, [hist, selected, dims, take, cabinet]);
+  }, [hist, setHere, latest, selected, dims, take, cabinet]);
 
   const sortBy = (s: Strategy) => {
     const pool = [...list.map((p) => byId.get(p.figureId)).filter((f): f is FigureView => !!f), ...(withRest ? free : [])];
     if (!pool.length) return toast('먼저 피규어를 놓아 주세요');
     const r = arrange(cabinet, pool, s);
-    hist.set(r.placements);
+    setHere(r.placements);
     setSelected(null);
     toast(`${josa(STRATEGY_LABEL[s], '으로/로')} ${r.placements.length}개를 정리했습니다${r.unplaced.length ? `. ${r.unplaced.length}개는 자리가 없어 내려놓았습니다` : ''}`, { key: 'arrange', action: { label: '되돌리기', run: hist.undo } });
   };
@@ -230,7 +246,7 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
                   <button type="button" onPointerDown={(e) => start(f.id, e, 'tray')} onKeyDown={(e) => e.key === 'Enter' && dropInto(f)} onDoubleClick={() => dropInto(f)} title="끌어서 놓거나 두 번 눌러 빈자리에 놓기" className={clsx('flex w-full cursor-grab touch-pan-y flex-col items-center rounded-ctl px-1 pb-2 pt-3 text-center hover:bg-sunk', drag?.id === f.id && 'opacity-30')}>
                     <FigureArt figure={f} className="h-20 w-full" />
                     <span className="mt-1.5 w-full truncate text-[14px] font-semibold leading-tight">{displayName(f)}</span>
-                    <span className="num w-full truncate text-[12px] text-ink2">{elsewhere.get(f.id) ?? `${s.w}×${s.h}cm${s.guessed ? '?' : ''}`}</span>
+                    <span className="num w-full truncate text-[12px] text-ink2">{elsewhere.get(f.id)?.name ?? `${s.w}×${s.h}cm${s.guessed ? '?' : ''}`}</span>
                   </button>
                 </li>
               );
@@ -281,7 +297,7 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
       </section>
 
       <section aria-label="위에서 본 모습" className="order-1 min-w-0 lg:order-none lg:col-start-2 lg:row-start-2 wide:col-start-3 wide:row-start-1 wide:mb-8">
-        <TopView cabinet={cabinet} tierId={tierId} label={`${tierIndex + 1}층을 위에서 본 모습`} placements={list} dims={dims} figures={byId} issues={issues} selected={selected} onSelect={setSelected} onMove={(p) => hist.set(latest.current.map((x) => (x.figureId === p.figureId ? p : x)))} />
+        <TopView cabinet={cabinet} tierId={tierId} label={`${tierIndex + 1}층을 위에서 본 모습`} placements={list} dims={dims} figures={byId} issues={issues} selected={selected} onSelect={setSelected} onMove={(p) => setHere(latest.current.here.map((x) => (x.figureId === p.figureId ? p : x)))} />
       </section>
 
       {/* 요약과 도구 */}

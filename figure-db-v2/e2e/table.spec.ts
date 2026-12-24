@@ -70,3 +70,17 @@ test('삭제하고 되돌리면 결제와 배치까지 돌아온다', async ({ p
   expect(await getFigure(request, f.id)).toEqual(before);
   expect((await getCabinet(request, cab.id)).placements).toHaveLength(1);
 });
+
+test('상태를 한꺼번에 바꿨다가 되돌리면 배치도 돌아온다', async ({ page, request }) => {
+  const tag = `일괄${Date.now() % 100000}`;
+  const f = await makeFigure(request, { name: tag, character: tag, status: 'owned' });
+  const cab = await makeCabinet(request, { name: tag, width: 40, depth: 30, tiers: [30] });
+  await request.put(`/api/cabinets/${cab.id}/placements`, { data: [{ figureId: f.id, tierId: cab.tiers[0].id, x: 3, z: 4 }] });
+  const row = await openTable(page, tag);
+  await row.getByText(`${tag} 선택`).locator('..').click();
+  await page.getByLabel('선택한 피규어의 상태 바꾸기').selectOption('sold');
+  await expect(page.getByText(/^1개를 .+ 바꿨습니다$/)).toBeVisible();
+  expect(await getFigure(request, f.id)).toMatchObject({ status: 'sold', placement: null });
+  await page.getByRole('button', { name: '되돌리기', exact: true }).click();
+  await expect.poll(() => getFigure(request, f.id)).toMatchObject({ status: 'owned', placement: { cabinetId: cab.id, x: 3, z: 4 } });
+});

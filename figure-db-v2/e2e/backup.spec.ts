@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import { buffer } from 'node:stream/consumers';
 import { expect, test } from '@playwright/test';
 import yazl from 'yazl';
-import { getFigure, makeCabinet, makeFigure } from './helpers';
+import type { Cabinet } from '../src/lib/domain';
+import { getCabinet, getFigure, makeCabinet, makeFigure } from './helpers';
 
 // 복원은 DB 전체를 바꾸므로, 다른 시험이 모두 끝난 뒤 혼자 돈다 (playwright.config.ts의 backup)
 test('백업을 받아 확인하고 복원한 뒤, 직전 상태로도 되돌린다', async ({ page, request }) => {
@@ -48,6 +49,36 @@ test('백업을 받아 확인하고 복원한 뒤, 직전 상태로도 되돌린
   await expect(page.getByRole('button', { name: '이때로 되돌리기' })).toHaveCount(2);
   expect(await getFigure(request, later.id)).not.toBeNull();
   expect(await getFigure(request, kept.id)).toBeNull();
+});
+
+test('배치를 바꾼 화면에서 복원해도, 복원한 배치가 다음 저장에 지워지지 않는다', async ({ page, request }) => {
+  // 메뉴로 들어가면 처음 열리는 진열장이어야, 복원하기 전에 읽어 둔 목록으로 화면이 열리는 경우를 본다
+  const cab = ((await (await request.get('/api/cabinets')).json()) as Cabinet[])[0];
+  const before = cab.placements.map((p) => p.figureId).sort();
+  const [a, b] = before;
+  const zip = await (await request.get('/api/backup/file')).body();
+  const shelf = (id: string) => page.locator(`[data-tier] [data-figure="${id}"]`);
+  const now = async () => (await getCabinet(request, cab.id)).placements;
+  // 새로고침 없이 화면 안에서만 오간다
+  const go = (name: string) => page.getByRole('navigation', { name: '주 메뉴' }).getByRole('link', { name }).click();
+  await page.goto(`/planner?cabinet=${cab.id}`);
+  await shelf(a).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await now()).length).toBe(before.length - 1);
+  await go('데이터');
+  await page.getByRole('button', { name: '백업', exact: true }).click();
+  await page.getByLabel('백업 zip', { exact: true }).setInputFiles({ name: 'b.zip', mimeType: 'application/zip', buffer: zip });
+  await page.getByRole('button', { name: '이대로 복원' }).click();
+  await expect(page.getByText('복원했습니다.', { exact: false })).toBeVisible();
+  await go('배치');
+  await expect(shelf(a)).toBeVisible();
+  const x = (await now()).find((p) => p.figureId === b)!.x;
+  await shelf(b).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(async () => (await now()).find((p) => p.figureId === b)!.x).not.toBe(x);
+  expect((await now()).map((p) => p.figureId).sort()).toEqual(before);
 });
 
 test('깨진 파일은 이유를 알리고 아무것도 바꾸지 않는다', async ({ page, request }) => {
