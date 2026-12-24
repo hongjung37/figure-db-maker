@@ -16,6 +16,19 @@ export function mediaPath(dir: string, rel: string): string | null {
   return NAME.test(rel) ? path.join(dir, 'media', ...rel.split('/')) : null;
 }
 
+/** 저장해 둔 사진의 크기. 파일이 없거나 읽지 못하면 null */
+export async function imageSize(dir: string, rel: string): Promise<{ width: number; height: number } | null> {
+  const file = mediaPath(dir, rel);
+  if (!file) return null;
+  try {
+    // 경로를 넘기면 sharp가 윈도우에서 파일을 잡고 있을 수 있다
+    const { width, height } = await sharp(await fs.readFile(file)).metadata();
+    return { width, height };
+  } catch {
+    return null;
+  }
+}
+
 /** 업로드 이미지를 EXIF 방향대로 돌리고 크기를 제한해 WebP로 저장한다. 위치정보 등 메타데이터는 버려진다. */
 export async function saveImage(dir: string, folder: 'scenes' | 'crops' | 'figures', input: Buffer, maxSide: number, cutout = false): Promise<{ rel: string; width: number; height: number }> {
   if (!input.length) throw new BadInput('빈 파일입니다.');

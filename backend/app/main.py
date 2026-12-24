@@ -434,10 +434,14 @@ def _resolve_item_image_path(item_row, variant: str) -> Path:
     # 크롭 파일 이름을 따라가므로 영역을 다시 잡으면 누끼도 새 주소가 된다
     white_rel = item_row["white_crop_path"] or f"{item_row['scene_id']}/white/{raw_abs.stem}.jpg"
     white_abs = MEDIA_DIR / white_rel
+    if white_abs.exists() and item_row["white_crop_path"] == white_rel:
+        return white_abs
     if not white_abs.exists():
         vision.generate_white_matting(raw_abs, white_abs)
-    if item_row["white_crop_path"] != white_rel:
-        db.set_white_crop_path(item_row["id"], white_rel)
+    # 누끼를 만드는 몇 초 사이에 영역이 바뀌었으면 이 누끼는 옛 영역의 것이다. 검색에 보내지 않고 버린다
+    if not db.set_white_crop_path(item_row["id"], white_rel, item_row["raw_crop_path"]):
+        _unlink_media(white_rel)
+        raise RuntimeError("누끼를 만드는 사이에 박스가 바뀌었습니다. 다시 검색해 주세요.")
     return white_abs
 
 

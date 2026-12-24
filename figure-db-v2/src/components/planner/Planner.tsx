@@ -8,7 +8,7 @@ import { api, errorText } from '@/client/api';
 import { useAutosave } from '@/client/autosave';
 import { useCabinets, useFigures } from '@/client/data';
 import { dialogOpen, isTyping, useHistory } from '@/client/history';
-import { toast } from '@/client/toast';
+import { dismissKey, toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
 import { displayName, type Cabinet, type FigureView, type Placement } from '@/lib/domain';
 import { cameFrom, follow, samePlacements, type Layout } from '@/lib/layout';
@@ -211,10 +211,18 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
     return () => window.removeEventListener('keydown', down);
   }, [hist, setHere, latest, selected, dims, take, cabinet]);
 
+  // 정렬 알림의 되돌리기는 마지막 동작을 되돌리므로 정렬 바로 뒤에만 맞다. 배치가 또 바뀌거나 이 진열장을 떠나면 알림을 치운다
+  const sorted = useRef(false);
+  useEffect(() => {
+    if (!sorted.current) dismissKey('arrange');
+    sorted.current = false;
+  }, [layout]);
+  useEffect(() => () => dismissKey('arrange'), []);
   const sortBy = (s: Strategy) => {
     const pool = [...list.map((p) => byId.get(p.figureId)).filter((f): f is FigureView => !!f), ...(withRest ? free : [])];
     if (!pool.length) return toast('먼저 피규어를 놓아 주세요');
     const r = arrange(cabinet, pool, s);
+    sorted.current = true;
     setHere(r.placements);
     setSelected(null);
     toast(`${josa(STRATEGY_LABEL[s], '으로/로')} ${r.placements.length}개를 정리했습니다${r.unplaced.length ? `. ${r.unplaced.length}개는 자리가 없어 내려놓았습니다` : ''}`, { key: 'arrange', action: { label: '되돌리기', run: hist.undo } });

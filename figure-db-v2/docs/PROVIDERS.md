@@ -93,7 +93,7 @@ export const visionProviders = [localVision, legacyDino, myDetector];
 3. 페이지마다 `POST https://api.notion.com/v1/pages`를 호출한다. 초당 3회 제한이 있으니 간격을 둔다.
 4. `{ dryRun: false, database, pages }`를 돌려준다.
 
-이미 쓰던 `GOODS LIST`에는 그대로 보내지 마세요. 열과 선택지 이름이 다릅니다(`예약중`↔`예약`, `경품 피규어`↔`경품피규어`, `작품`↔`관련 작품`). 그쪽 선택지에 맞춘 것은 **내보내기 > 기존 Figure-DB CSV**입니다. 이미 있는 행을 가려 가며 보내는 기능은 v1의 Notion 내보내기에 있습니다.
+이미 쓰던 `GOODS LIST`에는 그대로 보내지 마세요. 열과 선택지 이름이 다릅니다(`예약중`↔`예약`, `경품 피규어`↔`경품피규어`, `작품`↔`관련 작품`). 그쪽 선택지에 맞춘 것은 **내보내기 > 기존 Figure-DB CSV**입니다. 다만 그쪽에 없는 종류와 `위시` 상태는 적은 그대로 들어가니, 넣기 전에 확인하세요. 이미 있는 행을 가려 가며 보내는 기능은 v1의 Notion 내보내기에 있습니다.
 
 지금의 내보내기 버튼은 GET 요청이라 누를 때마다 실행됩니다. 실제로 전송하는 어댑터를 붙일 때는 `src/app/api/export/route.ts`의 `notion` 분기를 POST 라우트로 옮겨 실수로 두 번 보내지 않게 하세요.
 

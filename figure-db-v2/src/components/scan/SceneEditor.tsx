@@ -12,7 +12,7 @@ import { dialogOpen, isTyping, useHistory } from '@/client/history';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
 import { displayName, uid, type Box, type Scene } from '@/lib/domain';
-import { HANDLES, mergeDetections, MIN_BOX, moveRect, rectFrom, resizeRect, zoomAt, type Handle, type View } from '@/lib/geometry';
+import { HANDLES, mergeDetections, MIN_BOX, moveRect, pinchView, rectFrom, resizeRect, zoomAt, type Handle, type Point, type View } from '@/lib/geometry';
 import type { VisionBox, VisionStage } from '@/providers/types';
 import { Button, Empty, IconButton, Modal, Segmented } from '../ui';
 import { BoxPanel } from './BoxPanel';
@@ -69,6 +69,13 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
   const stage = useRef<HTMLDivElement>(null);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const drag = useRef<Drag | null>(null);
+  /** 끌기를 시작한 손가락(또는 마우스)만 그 끌기를 움직이고 끝낸다 */
+  const holder = useRef(-1);
+  /** 화면에 닿아 있는 손가락들. 둘이 되면 끌기를 그만두고 확대로 바꾼다 */
+  const fingers = useRef(new Map<number, Point>());
+  const pinch = useRef<{ ids: [number, number]; from: [Point, Point]; v: View } | null>(null);
+  /** 자르고 있는 썸네일 수 */
+  const cropping = useRef(0);
   const abort = useRef<AbortController | null>(null);
   const byId = useMemo(() => new Map(figures.map((f) => [f.id, f])), [figures]);
   const shown = useMemo(() => (live ? [...boxes.filter((b) => b.id !== live.id), live] : boxes), [boxes, live]);
@@ -76,11 +83,15 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
 
   // ───────── 저장
   const { state: saveState, flush, discard, latest } = useAutosave(boxes, useCallback(async (want: Box[]) => {
-    await api(`/api/scenes/${id}/boxes`, { method: 'PUT', keepalive: true, json: want.map(({ crop: _c, ...b }) => b) });
+    await api(`/api/scenes/${id}/boxes`, { method: 'PUT', keepalive: true, json: want });
     void qc.invalidateQueries({ queryKey: ['figures'] });
     void qc.invalidateQueries({ queryKey: ['scenes'] });
   }, [id, qc]), { delay: 500, onError: (e) => toast(`저장하지 못했습니다. ${errorText(e)}`, { tone: 'error' }) });
   useEffect(() => () => abort.current?.abort(), []);
+  // 자르는 사이에 바꾼 연결은 미루지 않고 저장한다. 서버가 옛 연결을 보고 다른 피규어의 사진을 바꾸지 않게 한다
+  useEffect(() => {
+    if (cropping.current) flush().catch(() => {}); // 실패하면 미뤄 둔 저장이 다시 시도하고 알린다
+  }, [boxes, flush]);
 
   // ───────── 화면 맞춤과 확대
   const fitView = useCallback((): View | null => {
@@ -131,12 +142,32 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
     hist.set(latest.current.map((b) => (b.id === bid ? { ...b, figureId, label: f ? displayName(f) : b.label } : figureId && b.figureId === figureId ? { ...b, figureId: null } : b)));
   }, [byId, hist, id]);
 
-  const toImage = (e: { clientX: number; clientY: number }) => {
+  const toStage = (e: { clientX: number; clientY: number }): Point => {
     const r = stage.current!.getBoundingClientRect();
-    return { x: (e.clientX - r.left - view!.tx) / view!.k, y: (e.clientY - r.top - view!.ty) / view!.k };
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const toImage = (e: { clientX: number; clientY: number }): Point => {
+    const p = toStage(e);
+    return { x: (p.x - view!.tx) / view!.k, y: (p.y - view!.ty) / view!.k };
+  };
+  const cancelDrag = () => {
+    drag.current = null;
+    setLive(null);
   };
   const onDown = (e: React.PointerEvent) => {
     if (!view || e.button === 2) return;
+    if (e.pointerType === 'touch') fingers.current.set(e.pointerId, toStage(e));
+    if (fingers.current.size > 1) {
+      if (fingers.current.size === 2) {
+        const [[i, a], [j, b]] = fingers.current;
+        cancelDrag();
+        pinch.current = { ids: [i, j], from: [a, b], v: view };
+      }
+      stage.current!.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (drag.current && holder.current !== e.pointerId) return;
+    holder.current = e.pointerId;
     const t = e.target as Element;
     const bid = t.closest('[data-box]')?.getAttribute('data-box');
     const h = t.getAttribute('data-handle') as Handle | null;
@@ -161,8 +192,13 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
     return { ...d.box, ...r };
   };
   const onMove = (e: React.PointerEvent) => {
+    if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, toStage(e));
+    if (pinch.current) {
+      const { ids, from, v } = pinch.current;
+      return setView(pinchView(v, from, [fingers.current.get(ids[0])!, fingers.current.get(ids[1])!], minK(), 12));
+    }
     const d = drag.current;
-    if (!d || !view) return;
+    if (!d || !view || holder.current !== e.pointerId) return;
     if (d.type === 'pan') {
       if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) d.moved = true;
       if (d.moved) setView({ ...d.v, tx: d.v.tx + e.clientX - d.sx, ty: d.v.ty + e.clientY - d.sy });
@@ -170,10 +206,16 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
     }
     setLive(shapeAt(d, toImage(e)));
   };
+  /** 손가락을 뗐다. 확대하던 손가락이면 확대를 끝내고, 남은 손가락은 다시 댈 때까지 아무것도 끌지 않는다 */
+  const lift = (e: React.PointerEvent) => {
+    fingers.current.delete(e.pointerId);
+    if (pinch.current?.ids.includes(e.pointerId)) pinch.current = null;
+  };
   const onUp = (e: React.PointerEvent) => {
+    lift(e);
     const d = drag.current;
+    if (!d || holder.current !== e.pointerId) return;
     drag.current = null;
-    if (!d) return;
     if (d.type === 'pan') {
       if (d.moved) return;
       const bid = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest('[data-box]')?.getAttribute('data-box')).find(Boolean);
@@ -199,10 +241,6 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
       hist.set([...boxes, nb]);
       setSelected(nb.id);
     } else if (round.x !== d.box.x || round.y !== d.box.y || round.w !== d.box.w || round.h !== d.box.h) patchBox(d.id, round);
-  };
-  const cancelDrag = () => {
-    drag.current = null;
-    setLive(null);
   };
 
   useEffect(() => {
@@ -289,28 +327,43 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
   }
 
   // ───────── 크롭 저장
-  const saveCrop = useCallback(async (box: Box, cutout: boolean) => {
+  /** 박스를 지금 자리대로 잘라 저장하고, 대표 사진이 바뀐 피규어의 id를 돌려준다 */
+  const saveCrop = useCallback(async (id: string, cutout: boolean): Promise<string | null> => {
     if (!img) throw new Error('사진을 아직 불러오는 중입니다');
-    await flush();
-    const r = await api<{ crop: string; note: string }>(`/api/boxes/${box.id}/crop${cutout ? '?cutout=1' : ''}`, { method: 'PUT', body: await cropBlob(img, box) });
-    hist.replace(latest.current.map((b) => (b.id === box.id ? { ...b, crop: r.crop } : b)));
-    if (r.note) toast(`${r.note}. 로컬 방식으로 대신 지웠습니다`, { key: 'cutout-note', tone: 'error' });
+    cropping.current++;
+    try {
+      await flush();
+      const box = latest.current.find((b) => b.id === id);
+      if (!box) throw new Error('그 사이에 지운 박스입니다');
+      const r = await api<{ crop: string; figureId: string | null; note: string }>(`/api/boxes/${id}/crop${cutout ? '?cutout=1' : ''}`, { method: 'PUT', body: await cropBlob(img, box) });
+      // 지난 기록에도 적어 둔다. 박스를 지웠다가 되돌릴 때 썸네일도 함께 돌아온다
+      const map = (l: Box[]) => l.map((b) => (b.id === id ? { ...b, crop: r.crop } : b));
+      hist.sync({ from: latest.current, value: map(latest.current), map });
+      if (r.note) toast(`${r.note}. 로컬 방식으로 대신 지웠습니다`, { key: 'cutout-note', tone: 'error' });
+      return r.figureId;
+    } finally {
+      cropping.current--;
+    }
   }, [img, flush, hist]);
   async function cropAll() {
+    const ids = latest.current.map((b) => b.id);
+    const gone = (id: string) => !latest.current.some((b) => b.id === id);
     let ok = 0;
-    for (const [i, b] of latest.current.entries()) {
-      setBulk(`${i + 1}/${latest.current.length}`);
+    for (const [i, id] of ids.entries()) {
+      if (gone(id)) continue;
+      setBulk(`${i + 1}/${ids.length}`);
       try {
-        await saveCrop(b, false);
+        await saveCrop(id, false);
         ok++;
       } catch (e) {
+        if (gone(id)) continue; // 자르는 사이에 지운 박스는 건너뛴다
         toast(errorText(e), { tone: 'error' });
         break;
       }
     }
     setBulk('');
     await refresh();
-    toast(`썸네일 ${ok}개를 저장했습니다`);
+    if (ok) toast(`썸네일 ${ok}개를 저장했습니다`);
   }
 
   const named = useRef(scene.title);
@@ -375,7 +428,7 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
             onPointerDown={onDown}
             onPointerMove={onMove}
             onPointerUp={onUp}
-            onPointerCancel={cancelDrag}
+            onPointerCancel={(e) => { lift(e); if (holder.current === e.pointerId) cancelDrag(); }}
             className={clsx('relative h-[min(68dvh,760px)] min-h-[380px] wide:h-[max(760px,calc(100dvh-250px))] touch-none select-none overflow-hidden bg-[#20292700] outline-offset-[-3px]', draw && !space ? 'cursor-crosshair' : space ? 'cursor-grab active:cursor-grabbing' : 'cursor-default')}
             style={{ backgroundColor: 'var(--sunk)' }}
           >
@@ -457,11 +510,11 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
             )}
           </div>
         </div>
-        <BoxPanel key={cur ? 'one' : 'list'} box={cur} boxes={shown} img={img} figures={figures} sceneId={id} hover={hover} onHover={setHover} onSelect={(b) => { setSelected(b); setMode('edit'); }} onPatch={patchBox} onRemove={removeBox} onLink={link} onFlush={flush} onCrop={async (b, cut) => { await saveCrop(b, cut); await refresh(); }} onCropAll={cropAll} bulk={bulk} />
+        <BoxPanel key={cur ? 'one' : 'list'} box={cur} boxes={shown} img={img} figures={figures} sceneId={id} hover={hover} onHover={setHover} onSelect={(b) => { setSelected(b); setMode('edit'); }} onPatch={patchBox} onRemove={removeBox} onLink={link} onFlush={flush} onCrop={async (bid, cut) => { const fid = await saveCrop(bid, cut); await refresh(); return fid; }} onCropAll={cropAll} bulk={bulk} />
       </div>
       <Modal open={help} onClose={() => setHelp(false)} title="단축키" width={440}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 p-5 text-[14.5px]">
-          {[['N', '새 박스 그리기'], ['Delete', '선택한 박스 삭제'], ['Ctrl/⌘ + Z', '되돌리기'], ['Ctrl/⌘ + Shift + Z', '다시 하기'], ['화살표', '1px 이동, Shift와 함께 10px'], ['휠', '마우스 위치를 중심으로 확대·축소'], ['스페이스 + 끌기', '사진 옮기기 (빈 곳을 끌어도 됩니다)'], ['F 또는 0', '화면에 맞추기'], ['Esc', '선택·그리기 취소']].map(([a, b]) => (
+          {[['N', '새 박스 그리기'], ['Delete', '선택한 박스 삭제'], ['Ctrl/⌘ + Z', '되돌리기'], ['Ctrl/⌘ + Shift + Z', '다시 하기'], ['화살표', '1px 이동, Shift와 함께 10px'], ['휠', '마우스 위치를 중심으로 확대·축소'], ['두 손가락', '벌리거나 모아서 확대·축소'], ['스페이스 + 끌기', '사진 옮기기 (빈 곳을 끌어도 됩니다)'], ['F 또는 0', '화면에 맞추기'], ['Esc', '선택·그리기 취소']].map(([a, b]) => (
             <div key={a} className="contents"><dt><kbd className="rounded-[3px] bg-sunk px-2 py-1 font-sans text-[13px] font-semibold">{a}</kbd></dt><dd>{b}</dd></div>
           ))}
         </dl>

@@ -7,7 +7,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist node_modules (
+rem npm writes this file last, so a cut-off install is run again
+if not exist node_modules\.package-lock.json (
   echo Installing packages. This takes a few minutes the first time.
   call npm ci
   if errorlevel 1 goto :fail

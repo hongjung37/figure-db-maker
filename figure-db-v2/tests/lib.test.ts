@@ -7,7 +7,7 @@ import { rows as backupRows } from '@/lib/backup';
 import { CATALOG } from '@/lib/catalog';
 import { addMonths, sceneTitle, type Figure, type FigureView, type Payment, type Placement } from '@/lib/domain';
 import { compareFigures, findDuplicates, pairKey } from '@/lib/duplicates';
-import { cropArea, mergeDetections, moveRect, rectFrom, resizeRect, zoomAt } from '@/lib/geometry';
+import { cropArea, mergeDetections, moveRect, pinchView, rectFrom, resizeRect, zoomAt } from '@/lib/geometry';
 import { autoMap, interpretRows, isLegacyCsv, LEGACY_HEADERS, parseCategory, parseCsv, parseDate, parseJson, parseMoney, parseStatus, photoColumn, toCsv, toJson, toLegacyCsv, toMarkdown, decodeText } from '@/lib/io';
 import { arrange, checkPlacements, dimsOf, efficiency, snap, type Dims } from '@/lib/planner';
 import { filterFigures, parseQuery, sortFigures, stringifyQuery, toggleSort } from '@/lib/query';
@@ -124,6 +124,7 @@ describe('값 해석', () => {
     expect(parseDate('2024. 5. 3.')?.value).toBe('2024-05-03');
     expect(parseDate('2024년 5월')).toEqual({ value: '2024-05-01', partial: 'month' });
     expect(parseDate('2024')).toEqual({ value: '2024-01-01', partial: 'year' });
+    expect(parseDate('2021이전')).toEqual({ value: '2021-01-01', partial: 'year' });
     expect(parseDate('2024-02-30')).toBeUndefined();
     expect(parseDate('2025-01-02T00:00:00Z')?.value).toBe('2025-01-02');
     expect(isRealDate('2023-02-29')).toBe(false);
@@ -133,6 +134,17 @@ describe('값 해석', () => {
     expect(parseCategory('스케일피규어')).toEqual({ category: 'scale', subtype: '' });
     expect(parseCategory('아크릴')).toEqual({ category: 'goods', subtype: '아크릴' });
     expect(parseCategory('넨도로이드').category).toBe('sd');
+  });
+  it('프라이즈는 프라모델이 아니라 경품이다', () => {
+    for (const t of ['프라이즈', '프라이즈 피규어', '경품(프라이즈)', 'Prize figure']) expect(parseCategory(t).category, t).toBe('prize');
+    for (const t of ['프라모델', '건프라', 'HG 프라']) expect(parseCategory(t).category, t).toBe('kit');
+  });
+  it('기존 Figure-DB의 종류를 모두 알아본다', () => {
+    const goods = ['아크릴', '누이', '캔뱃지', '키링', '브로마이드+포스터', '책', '블루레이', '음악 앨범', '카드지갑', '옷'];
+    expect(goods.map(parseCategory)).toEqual(goods.map((subtype) => ({ category: 'goods', subtype })));
+    expect(['스케일피규어', '경품피규어', '넨도로이드', '기타'].map((t) => parseCategory(t).category)).toEqual(['scale', 'prize', 'sd', 'etc']);
+    // 한 글자 종류는 다른 말의 일부일 때 잡지 않는다
+    expect(parseCategory('책상').category).toBe('etc');
   });
   it('달 더하기', () => {
     expect(addMonths('2026-12', 1)).toBe('2027-01');
@@ -174,6 +186,13 @@ describe('가져오기와 내보내기', () => {
     const out = parseCsv(toLegacyCsv([fig(data as Partial<FigureView>)]));
     expect(out.headers).toEqual(LEGACY_HEADERS);
     expect(interpretRows(out.rows, autoMap(out.headers))[0].data).toEqual(data);
+  });
+  it('기존 형식의 대분류와 구매연도는 그쪽 선택지에 맞춘다', () => {
+    const row = (p: Partial<FigureView>) => parseCsv(toLegacyCsv([fig(p)])).rows[0];
+    const major = (subtype: string, category: Figure['category'] = 'goods') => row({ category, subtype }).대분류;
+    expect(['아크릴', '키링', '책', '음악 앨범', '누이', '옷', '손거울', ''].map((t) => major(t))).toEqual(['소형·지류 굿즈', '소형·지류 굿즈', '서적·미디어', '서적·미디어', '인형·의류·기타', '인형·의류·기타', '인형·의류·기타', '인형·의류·기타']);
+    expect([major('', 'scale'), major('넨도로이드', 'sd'), major('', 'etc')]).toEqual(['피규어', '피규어', '피규어']);
+    expect(['2019-05-01', '2021-12-31', '2022-01-01', null].map((purchaseDate) => row({ purchaseDate }).구매연도)).toEqual(['2021이전', '2021이전', '2022', '']);
   });
   const full = fig({ name: '=SUM(A1), "따옴표"', character: '하루\n둘째 줄', price: 1000, hasBox: false, rating: 4, note: '-5', purchaseDate: '2025-01-31', height: 11.5, status: 'preorder', payments: [{ id: 'p', figureId: 'x', kind: 'deposit', amount: 500, dueDate: null, paidDate: '2025-01-01' }] });
   it('CSV 왕복: 따옴표·줄바꿈·수식 방지 문자를 지킨다', () => {
@@ -259,6 +278,16 @@ describe('박스 편집', () => {
     const z = zoomAt(v, 110, 120, 2, 0.1, 10);
     expect([(110 - z.tx) / z.k, (120 - z.ty) / z.k]).toEqual([100, 100]);
     expect(zoomAt(v, 0, 0, 100, 0.1, 10).k).toBe(10);
+  });
+  it('두 손가락 확대는 손가락 사이의 자리를 따라가고 한도에서 멈춘다', () => {
+    const v = { k: 1, tx: 10, ty: 20 };
+    const from: [{ x: number; y: number }, { x: number; y: number }] = [{ x: 100, y: 100 }, { x: 200, y: 100 }];
+    const z = pinchView(v, from, [{ x: 80, y: 130 }, { x: 280, y: 130 }], 0.1, 10);
+    expect(z.k).toBe(2);
+    // 처음 두 손가락 가운데(150, 100)에 있던 자리가 지금 가운데(180, 130)에 있다
+    expect([(180 - z.tx) / z.k, (130 - z.ty) / z.k]).toEqual([140, 80]);
+    expect(pinchView(v, from, from, 0.1, 10)).toEqual(v);
+    expect(pinchView(v, from, [{ x: 150, y: 100 }, { x: 150, y: 100 }], 0.5, 10).k).toBe(0.5);
   });
   it('자를 곳은 사진 안의 정수 칸이고, 사진 밖이면 없다', () => {
     expect(cropArea({ x: 10.6, y: 5.2, w: 20, h: 10 }, 100, 50)).toEqual({ left: 10, top: 5, width: 21, height: 11 });

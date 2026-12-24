@@ -32,7 +32,7 @@ export function DataPage({ initial }: { initial: DataTab }) {
 
 const FORMATS = [
   { f: 'csv', name: 'CSV', text: '엑셀과 구글 시트에서 바로 열립니다. 크기, 추정가, 평점까지 모든 칸이 들어갑니다.' },
-  { f: 'legacy', name: '기존 Figure-DB CSV', text: '이전 버전과 같은 13개 열(유형, 대분류, 종류…)입니다. Notion의 GOODS LIST에 넣던 방식 그대로 쓸 수 있습니다.' },
+  { f: 'legacy', name: '기존 Figure-DB CSV', text: '이전 버전과 같은 13개 열(유형, 대분류, 종류…)입니다. 대분류와 구매연도는 Notion GOODS LIST의 선택지에 맞춥니다. 그쪽에 없는 종류와 위시 상태는 그대로 적습니다.' },
   { f: 'json', name: 'JSON', text: '예약금·잔금 내역까지 모든 칸이 들어갑니다. 사진과 진열 배치는 들어가지 않습니다.' },
   { f: 'md', name: 'Markdown', text: '블로그나 깃허브에 붙여 넣기 좋은 표입니다.' },
   { f: 'notion', name: 'Notion 스키마', text: 'Notion API가 받는 데이터베이스 속성과 페이지 목록입니다. 파일로만 만들고 전송하지 않습니다.' },

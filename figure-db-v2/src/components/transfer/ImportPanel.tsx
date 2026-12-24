@@ -2,7 +2,7 @@
 import { clsx } from 'clsx';
 import { CircleAlert, FileUp, TriangleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '@/client/api';
 import { useFigures, useRefresh } from '@/client/data';
 import { toast } from '@/client/toast';
@@ -31,7 +31,16 @@ export function ImportPanel() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState(false);
+  /** 사진을 받는 중이면 몇 장째인지 */
   const [step, setStep] = useState('');
+  const [stopping, setStopping] = useState(false);
+  const stop = useRef(false);
+  /** 끝났을 때 아직 이 화면인지. 다른 화면으로 갔으면 컬렉션으로 데려가지 않는다 */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
 
   async function load(f?: File | null) {
     if (!f) return;
@@ -82,22 +91,27 @@ export function ImportPanel() {
 
   async function run() {
     setBusy(true);
+    setStep('');
+    setStopping(false);
+    stop.current = false;
     try {
       const { created, ids } = await api<{ created: number; ids: string[] }>('/api/import', { method: 'POST', json: { items: go } });
       const jobs = photos ? picked.flatMap((r, i) => (r.photoUrl ? [{ id: ids[i], url: r.photoUrl }] : [])) : [];
       const total = jobs.length;
       let done = 0;
       let failed = 0;
-      // 피규어는 이미 저장됐다. 사진은 네 장씩 받고, 못 받은 것은 건너뛴다.
+      if (total) setStep(`사진 0/${total}`);
+      // 피규어는 이미 저장됐다. 사진은 네 장씩 받고, 못 받은 것은 건너뛴다. 그만 받기를 누르면 받던 것까지만 받는다.
       await Promise.all(Array.from({ length: 4 }, async () => {
-        for (let j = jobs.shift(); j; j = jobs.shift()) {
+        for (let j = jobs.shift(); j; j = stop.current ? undefined : jobs.shift()) {
           await api(`/api/figures/${j.id}/image`, { method: 'POST', json: { url: j.url } }).catch(() => failed++);
           setStep(`사진 ${++done}/${total}`);
         }
       }));
       await refresh();
-      toast(`${created}개를 가져왔습니다${done ? `. 사진은 ${done - failed}장 저장${failed ? `, ${failed}장은 주소가 열리지 않아 뺐습니다` : '했습니다'}` : ''}`, failed ? { tone: 'error' } : {});
-      router.push('/collection');
+      const left = [failed && `${failed}장은 주소가 열리지 않아 뺐습니다`, jobs.length && `${jobs.length}장은 받지 않았습니다`].filter(Boolean).join('. ');
+      toast(`${created}개를 가져왔습니다${done ? `. 사진은 ${done - failed}장 저장${left ? `, ${left}` : '했습니다'}` : ''}`, failed ? { tone: 'error' } : {});
+      if (here.current) router.push('/collection');
     } catch (e) {
       toast(errorText(e), { tone: 'error' });
       setBusy(false);
@@ -128,7 +142,7 @@ export function ImportPanel() {
         <h2 className="text-[21px]">{file.name}</h2>
         <span className="num text-ink2">{file.rows.length}행</span>
         {file.legacy && <span className="rounded-[3px] bg-glasssoft px-2 py-0.5 text-[13px] font-semibold text-glass">기존 Figure-DB 형식</span>}
-        <Button size="sm" onClick={() => setFile(null)}>다른 파일 고르기</Button>
+        <Button size="sm" disabled={busy} onClick={() => setFile(null)}>다른 파일 고르기</Button>
       </div>
 
       <section>
@@ -179,7 +193,11 @@ export function ImportPanel() {
         </div>
         {marked.length > SHOW && <p className="num mt-2 text-[13.5px] text-ink2">앞의 {SHOW}행만 보여 줍니다. 나머지 {marked.length - SHOW}행도 같은 방식으로 들어갑니다.</p>}
       </section>
-      <div className="flex justify-end gap-2"><Button onClick={() => setFile(null)}>취소</Button><Button variant="solid" disabled={busy || !go.length} onClick={() => void run()}>{busy ? step || '가져오는 중' : `${go.length}개 가져오기`}</Button></div>
+      <div className="flex justify-end gap-2">
+        {/* 피규어를 저장한 뒤에는 취소할 수 없고, 남은 사진만 그만 받을 수 있다 */}
+        {busy && step ? <Button disabled={stopping} onClick={() => { stop.current = true; setStopping(true); }}>{stopping ? '멈추는 중' : '사진 그만 받기'}</Button> : <Button disabled={busy} onClick={() => setFile(null)}>취소</Button>}
+        <Button variant="solid" disabled={busy || !go.length} onClick={() => void run()}>{busy ? step || '가져오는 중' : `${go.length}개 가져오기`}</Button>
+      </div>
     </div>
   );
 }

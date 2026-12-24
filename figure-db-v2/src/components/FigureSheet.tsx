@@ -141,6 +141,8 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
           toast(`정보는 저장했지만 사진은 올리지 못했습니다. ${errorText(e)}`, { tone: 'error' });
           setBusy(false);
           setFile(null);
+          // 피규어는 만들어졌고 박스도 연결됐다. 사진 편집기에 알리지 않으면 다음 저장이 그 연결을 지운다
+          preset?.onCreated?.(saved);
           return openFigure(saved.id);
         }
       }

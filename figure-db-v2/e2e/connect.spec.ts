@@ -151,6 +151,26 @@ test('CSV의 외부 썸네일은 고를 때만 내려받아 저장한다', async
     expect(f).toMatchObject({ imageW: 300, imageH: 400 });
     expect((await request.get(`/api/media/${f.image}`)).ok()).toBe(true);
     expect((await find('썸네일 켬 둘'))!.image).toBeNull();
+
+    // 받는 중에 그만두면 피규어는 남고 남은 사진만 받지 않는다. 그 사이 다른 화면으로 가면 그 화면에 둔다
+    let asked = 0;
+    await page.route('**/api/figures/*/image', async (route) => {
+      asked++;
+      await new Promise((r) => setTimeout(r, 400));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    const names = [...'가나다라마바사아자차카타'];
+    await page.goto('/transfer?tab=import');
+    await page.locator('input[type=file]').setInputFiles({ name: 'many.csv', mimeType: 'text/csv', buffer: Buffer.from(`제품명,썸네일\n${names.map((n) => `멈춤 ${n.repeat(4)},${v1.url}/thumb.png`).join('\n')}\n`) });
+    await page.getByLabel('외부 사진 12장을 내려받아 대표 사진으로 저장').check();
+    await page.getByRole('button', { name: '12개 가져오기' }).click();
+    await page.getByRole('button', { name: '사진 그만 받기' }).click();
+    await expect(page.getByRole('button', { name: '다른 파일 고르기' })).toBeDisabled();
+    await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('link', { name: '사진 스캔' }).click();
+    await expect(page.getByText(/^12개를 가져왔습니다\. 사진은 \d+장 저장, \d+장은 받지 않았습니다$/)).toBeVisible();
+    await expect(page).toHaveURL(/\/scan$/);
+    expect(asked).toBeLessThan(12);
+    expect(await find('멈춤 타타타타')).toBeTruthy();
   } finally {
     await v1.close();
   }

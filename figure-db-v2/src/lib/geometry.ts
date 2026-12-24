@@ -63,3 +63,16 @@ export function zoomAt(v: View, px: number, py: number, factor: number, min: num
   const k = Math.max(min, Math.min(max, v.k * factor));
   return { k, tx: px - ((px - v.tx) / v.k) * k, ty: py - ((py - v.ty) / v.k) * k };
 }
+
+export interface Point {
+  x: number;
+  y: number;
+}
+/** 두 손가락으로 벌리거나 모은 만큼 확대·축소하고, 함께 끈 만큼 옮긴다. from은 두 번째 손가락이 닿았을 때의 자리 */
+export function pinchView(v: View, from: [Point, Point], to: [Point, Point], min: number, max: number): View {
+  const mid = ([a, b]: [Point, Point]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const gap = ([a, b]: [Point, Point]) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  const [m0, m1] = [mid(from), mid(to)];
+  const z = zoomAt(v, m0.x, m0.y, gap(to) / gap(from), min, max);
+  return { ...z, tx: z.tx + m1.x - m0.x, ty: z.ty + m1.y - m0.y };
+}

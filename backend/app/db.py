@@ -265,12 +265,14 @@ def update_item_box(
     return row_to_item_dict(row) if row else None
 
 
-def set_white_crop_path(item_id: str, white_crop_path: str | None) -> None:
+def set_white_crop_path(item_id: str, white_crop_path: str, raw_crop_path: str) -> bool:
+    """raw_crop_path로 만든 누끼를 적는다. 그 사이 영역을 다시 잡았거나 박스를 지웠으면 적지 않고 False."""
     with get_conn() as conn:
-        conn.execute(
-            "UPDATE items SET white_crop_path = ? WHERE id = ?",
-            (white_crop_path, item_id),
+        cur = conn.execute(
+            "UPDATE items SET white_crop_path = ? WHERE id = ? AND raw_crop_path = ?",
+            (white_crop_path, item_id, raw_crop_path),
         )
+        return cur.rowcount > 0
 
 
 def candidate_provider(candidate: dict[str, Any]) -> str:

@@ -84,3 +84,50 @@ test('상태를 한꺼번에 바꿨다가 되돌리면 배치도 돌아온다', 
   await page.getByRole('button', { name: '되돌리기', exact: true }).click();
   await expect.poll(() => getFigure(request, f.id)).toMatchObject({ status: 'owned', placement: { cabinetId: cab.id, x: 3, z: 4 } });
 });
+
+test('거르거나 정렬한 뒤의 Shift+클릭은 지금 보이는 순서로 고른다', async ({ page, request }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const tag = `범위${Date.now() % 100000}`;
+  for (let i = 0; i < 5; i++) await makeFigure(request, { name: `${tag} ${i}`, character: `${tag}${i}`, series: i < 2 ? `${tag}갑` : `${tag}을`, price: (5 - i) * 1000 });
+  await page.goto(`/collection?q=${encodeURIComponent(tag)}&sort=character:asc`);
+  await page.getByRole('button', { name: '표', exact: true }).click();
+  const row = (i: number) => page.locator('tbody tr').filter({ hasText: `${tag} ${i}` }).getByText(`${tag}${i} 선택`).locator('..');
+  const checked = () => page.locator('tbody input:checked').count();
+  await expect(page.locator('tbody tr')).toHaveCount(5);
+
+  // 기준으로 삼은 행이 걸러져 안 보이면 누른 행만 고른다
+  await row(4).click();
+  await page.getByLabel('컬렉션에서 찾기').fill(`${tag}갑`);
+  await expect(page.locator('tbody tr')).toHaveCount(2);
+  await row(0).click({ modifiers: ['Shift'] });
+  expect(await checked()).toBe(1);
+  await page.getByLabel('컬렉션에서 찾기').fill(tag);
+  await expect(page.locator('tbody tr')).toHaveCount(5);
+  await page.getByRole('button', { name: '선택 해제' }).click();
+
+  // 순서를 뒤집어도 기준은 누른 피규어다
+  await row(1).click();
+  await page.getByRole('columnheader', { name: '캐릭터' }).getByRole('button').click();
+  await expect(page.locator('tbody tr').first()).toContainText(`${tag} 4`);
+  await row(3).click({ modifiers: ['Shift'] });
+  expect(await checked()).toBe(3);
+  for (const i of [1, 2, 3]) await expect(page.locator('tbody tr').filter({ hasText: `${tag} ${i}` }).locator('input')).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+test('의도한 중복을 하나만 되돌리면 다른 표시는 그대로다', async ({ page, request }) => {
+  const tag = `${Date.now() % 100000}`;
+  const [one, two] = [`겹침갑${tag}`, `별개을${tag}`];
+  for (const name of [one, one, two, two]) await makeFigure(request, { name, status: 'owned' });
+  await page.goto('/collection?dup=1');
+  const group = (name: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: name });
+  const mark = (name: string) => group(name).getByRole('button', { name: '일부러 여러 개 샀어요' }).click();
+  await mark(one);
+  await expect(group(one)).toHaveCount(0);
+  await mark(two);
+  await expect(group(two)).toHaveCount(0);
+  await page.getByRole('button', { name: '되돌리기', exact: true }).first().click();
+  await expect(group(one)).toHaveCount(1);
+  await expect(group(two)).toHaveCount(0);
+});
