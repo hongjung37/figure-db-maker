@@ -1,0 +1,320 @@
+import { describe, expect, it } from 'vitest';
+import { historyReducer } from '@/client/history';
+import { ART, renderArt } from '@/lib/art';
+import { CATALOG } from '@/lib/catalog';
+import { addMonths, sceneTitle, type Figure, type FigureView, type Placement } from '@/lib/domain';
+import { compareFigures, findDuplicates, pairKey } from '@/lib/duplicates';
+import { mergeDetections, moveRect, rectFrom, resizeRect, zoomAt } from '@/lib/geometry';
+import { autoMap, interpretRows, isLegacyCsv, LEGACY_HEADERS, parseCategory, parseCsv, parseDate, parseJson, parseMoney, parseStatus, photoColumn, toCsv, toJson, toLegacyCsv, toMarkdown, decodeText } from '@/lib/io';
+import { arrange, checkPlacements, dimsOf, efficiency, snap, type Dims } from '@/lib/planner';
+import { filterFigures, parseQuery, sortFigures, stringifyQuery, toggleSort } from '@/lib/query';
+import { clip, layoutRows, showcaseSvg, xml, type ShowItem } from '@/lib/showcase';
+import { computeStats, monthlyTimeline } from '@/lib/stats';
+import { chosung, josa, searchScore, similarity } from '@/lib/text';
+import { figureCreate, isRealDate } from '@/lib/validate';
+import { detectContours, floodMatte } from '@/lib/vision/contour';
+
+let n = 0;
+const fig = (p: Partial<FigureView> = {}): FigureView => ({
+  id: `f${++n}`, name: '이름', character: '', series: '', manufacturer: '', category: 'scale', subtype: '', scale: '', genre: '', status: 'owned', height: 20, width: 10, depth: 10, shop: '', purchaseDate: null, releaseDate: null,
+  price: null, estimate: null, soldPrice: null, soldDate: null, hasBox: null, rating: null, note: '', refUrl: '', location: '', selection: '', art: null, image: null, imageW: null, imageH: null, isSample: false, createdAt: '', updatedAt: '', payments: [], placement: null, box: null, ...p,
+});
+
+describe('검색', () => {
+  it('초성으로 찾는다', () => {
+    expect(chosung('세레나')).toBe('ㅅㄹㄴ');
+    expect(searchScore('ㅅㄹㄴ', ['세레나'])).toBeGreaterThan(0);
+    expect(searchScore('ㅅㄹㄱ', ['세레나'])).toBe(0);
+  });
+  it('여러 단어는 모두 맞아야 하고 띄어쓰기는 무시한다', () => {
+    expect(searchScore('모루 세레나', ['세레나', '모루 스튜디오'])).toBeGreaterThan(0);
+    expect(searchScore('모루 카이', ['세레나', '모루 스튜디오'])).toBe(0);
+    expect(searchScore('모루스튜디오', ['모루 스튜디오'])).toBeGreaterThan(0);
+  });
+  it('기호만 있는 검색어는 아무것도 찾지 않는다', () => expect(searchScore('...', ['세레나'])).toBe(0));
+});
+
+describe('글자 다듬기', () => {
+  it('받침에 맞는 조사', () => {
+    expect([josa('나기', '와/과'), josa('단', '와/과'), josa('카이', '을/를'), josa('그란', '을/를'), josa('작품별', '으로/로'), josa('위시', '으로/로'), josa('예약중', '으로/로'), josa('MK-3', '이/가')]).toEqual(['나기와', '단과', '카이를', '그란을', '작품별로', '위시로', '예약중으로', 'MK-3이']);
+  });
+  it('카메라 파일 이름은 날짜로 바꾼다', () => {
+    const d = new Date(2026, 11, 24);
+    for (const n of ['IMG_1234.jpg', '1.jpg', '20261224_103055.jpg', 'KakaoTalk_20261224.jpg']) expect(sceneTitle(n, d)).toBe('진열장 사진 12월 24일');
+    expect(sceneTitle('거실 유리장.png', d)).toBe('거실 유리장');
+  });
+});
+
+describe('중복 감지', () => {
+  const a = fig({ name: '꼬마콩 하루', character: '하루', manufacturer: '라쿤', category: 'sd' });
+  it('같은 제품명을 잡는다', () => expect(compareFigures(a, { ...a, id: 'x', name: '꼬마콩  하루!' })?.level).toBe('same'));
+  it('제조사나 스케일이 다르면 중복이 아니다', () => {
+    expect(compareFigures(a, { ...a, manufacturer: '모루' })).toBeNull();
+    expect(compareFigures({ ...a, scale: '1/7' }, { ...a, scale: '1/8' })).toBeNull();
+  });
+  it('같은 캐릭터의 다른 제품은 중복이 아니다', () => expect(compareFigures(fig({ name: '세레나 유리정원의 마녀 Ver.', character: '세레나' }), fig({ name: '세레나 겨울 온실 Ver.', character: '세레나' }))).toBeNull());
+  it('판매한 것과 의도한 중복은 뺀다', () => {
+    const b = { ...a, id: 'b' };
+    expect(findDuplicates([a, b])).toHaveLength(1);
+    expect(findDuplicates([a, { ...b, status: 'sold' }])).toHaveLength(0);
+    expect(findDuplicates([a, b], new Set([pairKey(b.id, a.id)]))).toHaveLength(0);
+  });
+  it('셋이 서로 이어지면 한 묶음이다', () => expect(findDuplicates([a, { ...a, id: 'b' }, { ...a, id: 'c' }])[0].items).toHaveLength(3));
+  it('유사도는 0과 1 사이다', () => {
+    expect(similarity('가나다라', '가나다라')).toBe(1);
+    expect(similarity('가나다라', '마바사아')).toBe(0);
+  });
+});
+
+describe('배치 계산', () => {
+  const cab = { id: 'c', name: '', width: 60, depth: 30, finish: 'glass' as const, isSample: false, tiers: [{ id: 't1', height: 30, cells: 2 }, { id: 't2', height: 15, cells: 1 }], placements: [] as Placement[] };
+  const dims = new Map<string, Dims>([['a', { w: 10, h: 25, d: 10, guessed: false }], ['b', { w: 10, h: 25, d: 10, guessed: false }]]);
+  const at = (figureId: string, tierId: string, x: number, z = 10): Placement => ({ figureId, tierId, x, z });
+  const kinds = (p: Placement[]) => [...checkPlacements(cab, p, dims).values()].flat().map((i) => i.kind).sort();
+  it('높이·폭·깊이 초과를 잡는다', () => {
+    expect(kinds([at('a', 't2', 5)])).toEqual(['tall']);
+    expect(kinds([at('a', 't1', 55)])).toEqual(['wide']);
+    expect(kinds([at('a', 't1', 5, 25)])).toEqual(['deep']);
+  });
+  it('겹침은 양쪽에, 칸막이에 걸리면 한 번 알린다', () => {
+    expect(kinds([at('a', 't1', 5), at('b', 't1', 12)])).toEqual(['overlap', 'overlap']);
+    expect(kinds([at('a', 't1', 25)])).toEqual(['divider']);
+  });
+  it('앞뒤로 떨어져 있거나 딱 붙은 것은 겹침이 아니다', () => {
+    expect(kinds([at('a', 't1', 5, 0), at('b', 't1', 5, 15)])).toEqual([]);
+    expect(kinds([at('a', 't1', 5), at('b', 't1', 15)])).toEqual([]);
+  });
+  it('겹치게 놓으면 가까운 빈자리로 붙인다', () => {
+    expect(snap(cab, cab.tiers[0], [at('a', 't1', 5)], dims, at('b', 't1', 13.5)).x).toBe(15);
+    expect(snap(cab, cab.tiers[1], [], dims, at('b', 't2', 999)).x).toBe(50);
+  });
+  it('자동 정렬 결과에는 문제가 없고, 안 들어가는 것은 돌려준다', () => {
+    const items = [...Array.from({ length: 9 }, () => fig({ height: 12, width: 8, depth: 8, series: '가' })), fig({ height: 28, width: 12, depth: 12 }), fig({ height: 99 })];
+    for (const s of ['series', 'height', 'price'] as const) {
+      const r = arrange(cab, items, s);
+      expect(r.unplaced).toEqual([items[10].id]);
+      expect(r.placements).toHaveLength(10);
+      const issues = [...checkPlacements(cab, r.placements, new Map(items.map((i) => [i.id, dimsOf(i)]))).values()].flat();
+      expect(issues).toEqual([]);
+    }
+  });
+  it('자동 정렬은 한 층에 몰지 않고 나눠 놓는다', () => {
+    const wide = { ...cab, tiers: [{ id: 't1', height: 30, cells: 1 }, { id: 't2', height: 30, cells: 1 }] };
+    const r = arrange(wide, Array.from({ length: 6 }, () => fig({ width: 8, height: 20, depth: 8 })), 'height');
+    expect(['t1', 't2'].map((t) => r.placements.filter((p) => p.tierId === t).length)).toEqual([3, 3]);
+  });
+  it('공간 효율', () => {
+    const e = efficiency({ ...cab }, [at('a', 't1', 0)], dims);
+    expect(e.tiers[0].floor).toBeCloseTo(100 / 1800);
+    expect(e.tiers[0].gap).toBeCloseTo(30);
+    expect(e.tiers[1].gap).toBeCloseTo(60);
+    expect(e.count).toBe(1);
+  });
+  it('크기를 안 적었으면 평균값을 쓰고 알린다', () => expect(dimsOf(fig({ height: null })).guessed).toBe(true));
+});
+
+describe('값 해석', () => {
+  it('금액', () => {
+    expect(['₩12,000', '12000원', '1.2만', '', '무료'].map(parseMoney)).toEqual([12000, 12000, 12000, null, undefined]);
+  });
+  it('날짜', () => {
+    expect(parseDate('2024. 5. 3.')?.value).toBe('2024-05-03');
+    expect(parseDate('2024년 5월')).toEqual({ value: '2024-05-01', partial: 'month' });
+    expect(parseDate('2024')).toEqual({ value: '2024-01-01', partial: 'year' });
+    expect(parseDate('2024-02-30')).toBeUndefined();
+    expect(parseDate('2025-01-02T00:00:00Z')?.value).toBe('2025-01-02');
+    expect(isRealDate('2023-02-29')).toBe(false);
+  });
+  it('상태와 분류', () => {
+    expect(['보유', '예약', '판매', '위시', '???'].map(parseStatus)).toEqual(['owned', 'preorder', 'sold', 'wish', undefined]);
+    expect(parseCategory('스케일피규어')).toEqual({ category: 'scale', subtype: '' });
+    expect(parseCategory('아크릴')).toEqual({ category: 'goods', subtype: '아크릴' });
+    expect(parseCategory('넨도로이드').category).toBe('sd');
+  });
+  it('달 더하기', () => {
+    expect(addMonths('2026-12', 1)).toBe('2027-01');
+    expect(addMonths('2026-01', -1)).toBe('2025-12');
+    expect(addMonths('2026-12', -12)).toBe('2025-12');
+  });
+});
+
+describe('가져오기와 내보내기', () => {
+  const legacy = `\uFEFF${LEGACY_HEADERS.join(',')}\r\n하루,피규어,넨도로이드,애니,달토끼,보유,필요,2024,"62,000",3,꼬마콩 하루,https://example.com/a,\r\n,굿즈,아크릴,게임,달토끼,판매,,,,,,,\r\n`;
+  it('기존 Figure-DB CSV의 열을 모두 알아본다', () => {
+    const { headers, rows } = parseCsv(legacy);
+    expect(isLegacyCsv(headers)).toBe(true);
+    const m = autoMap(headers);
+    expect(m).toMatchObject({ 유형: 'character', 종류: 'category', 장르: 'genre', '관련 작품': 'series', 상태: 'status', 선택: 'selection', 구매연도: 'purchaseDate', '산 가격': 'price', 위치: 'location', 제품명: 'name', '참고 링크': 'refUrl', 대분류: null, 썸네일: null });
+    const [a, b] = interpretRows(rows, m);
+    expect(a.data).toMatchObject({ name: '꼬마콩 하루', character: '하루', category: 'sd', subtype: '넨도로이드', status: 'owned', price: 62000, purchaseDate: '2024-01-01', location: '3', selection: '필요' });
+    expect(a.warnings).toHaveLength(1);
+    expect(b.errors).toHaveLength(1);
+  });
+  it('외부 사진 주소는 칸에 넣지 않고 따로 알려 준다', () => {
+    const rows = [{ 제품명: 'a', 썸네일: ' https://example.com/a.jpg ' }, { 제품명: 'b', 썸네일: '/media/x.jpg' }, { 제품명: 'c', 썸네일: 'javascript:alert(1)' }, { 제품명: 'd' }];
+    const r = interpretRows(rows, autoMap(['제품명', '썸네일']));
+    expect(r.map((x) => x.photoUrl)).toEqual(['https://example.com/a.jpg', '', '', '']);
+    expect(JSON.stringify(r.map((x) => x.data))).not.toContain('example.com');
+    expect(photoColumn(['name', 'thumbnail_url'])).toBe('thumbnail_url');
+    expect(photoColumn(LEGACY_HEADERS)).toBe('썸네일');
+    expect(photoColumn(['name'])).toBeNull();
+  });
+  it('기존 형식으로 내보냈다가 다시 가져와도 값이 같다', () => {
+    const { rows, headers } = parseCsv(legacy);
+    const data = interpretRows(rows, autoMap(headers))[0].data as Partial<Figure>;
+    const out = parseCsv(toLegacyCsv([fig(data as Partial<FigureView>)]));
+    expect(out.headers).toEqual(LEGACY_HEADERS);
+    expect(interpretRows(out.rows, autoMap(out.headers))[0].data).toEqual(data);
+  });
+  const full = fig({ name: '=SUM(A1), "따옴표"', character: '하루\n둘째 줄', price: 1000, hasBox: false, rating: 4, note: '-5', purchaseDate: '2025-01-31', height: 11.5, status: 'preorder', payments: [{ id: 'p', figureId: 'x', kind: 'deposit', amount: 500, dueDate: null, paidDate: '2025-01-01' }] });
+  it('CSV 왕복: 따옴표·줄바꿈·수식 방지 문자를 지킨다', () => {
+    const text = toCsv([full]);
+    expect(text).toContain("'=SUM");
+    const p = parseCsv(text);
+    expect(interpretRows(p.rows, autoMap(p.headers))[0].data).toMatchObject({ name: full.name, character: full.character, price: 1000, hasBox: false, rating: 4, note: '-5', height: 11.5, status: 'preorder' });
+  });
+  it('JSON 왕복: 결제 내역까지 지킨다', () => {
+    const p = parseJson(toJson([full], 'now'));
+    const r = interpretRows(p.rows, autoMap(p.headers))[0];
+    expect(r.errors).toEqual([]);
+    expect(r.data).toMatchObject({ name: full.name, payments: [{ kind: 'deposit', amount: 500 }] });
+  });
+  it('기존 JSON 배열도 읽고, 목록이 없으면 이유를 알려 준다', () => {
+    const p = parseJson('[{"character_name":"하루","item_type":"아크릴","purchase_price":1000,"candidates":[]}]');
+    expect(interpretRows(p.rows, autoMap(p.headers))[0].data).toMatchObject({ name: '하루', category: 'goods', price: 1000 });
+    expect(() => parseJson('{"a":1}')).toThrow('목록');
+  });
+  it('못 읽은 값은 비우고 경고한다', () => {
+    const r = interpretRows([{ 제품명: 'a', 구매가: '비쌈', 평점: '9', 구매일: '언젠가' }], autoMap(['제품명', '구매가', '평점', '구매일']))[0];
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toHaveLength(3);
+  });
+  it('CP949 파일을 읽는다', () => expect(decodeText(new Uint8Array([0xc7, 0xcf, 0xb7, 0xe7]).buffer)).toBe('하루'));
+  it('마크다운 표를 깨는 글자를 막는다', () => expect(toMarkdown([fig({ name: 'a|b' })], 't')).toContain('a\\|b'));
+  it('링크는 http만 받는다', () => expect(figureCreate.safeParse({ name: 'a', refUrl: 'javascript:alert(1)' }).success).toBe(false));
+});
+
+describe('통계', () => {
+  const list = [
+    fig({ price: 100, estimate: 150, series: '가', payments: [{ id: '1', figureId: '', kind: 'full', amount: 100, dueDate: null, paidDate: '2026-01-10' }] }),
+    fig({ price: 200, series: '가' }),
+    fig({ status: 'preorder', price: 300, payments: [{ id: '2', figureId: '', kind: 'deposit', amount: 50, dueDate: null, paidDate: '2026-02-01' }, { id: '3', figureId: '', kind: 'balance', amount: 250, dueDate: '2026-03-01', paidDate: null }], releaseDate: '2026-03-15' }),
+    fig({ status: 'preorder', payments: [{ id: '4', figureId: '', kind: 'deposit', amount: 30, dueDate: '2026-02-05', paidDate: null }] }),
+    fig({ status: 'sold', price: 100, soldPrice: 130 }),
+  ];
+  it('합계', () => {
+    expect(computeStats(list, '2026-02-10')).toMatchObject({ owned: 2, preorder: 2, sold: 1, cost: 300, value: 350, depositPaid: 50, depositUnpaid: 30, balanceUnpaid: 250, overdue: 30, soldGain: 30 });
+  });
+  it('월별: 낸 돈과 낼 돈을 나누고 범위 밖은 뺀다', () => {
+    const m = monthlyTimeline(list, '2026-02', 2);
+    expect(m.map((c) => [c.ym, c.paid, c.due, c.releases.length])).toEqual([['2026-02', 50, 30, 0], ['2026-03', 0, 250, 1]]);
+  });
+  it('빈 컬렉션', () => expect(computeStats([], '2026-01-01').value).toBe(0));
+});
+
+describe('정렬과 거르기', () => {
+  const a = fig({ name: 'a', scale: '1/12', price: null });
+  const b = fig({ name: 'b', scale: '1/7', price: 5 });
+  const c = fig({ name: 'c', scale: '', price: 5 });
+  it('스케일은 크기로, 빈 값은 항상 뒤로', () => {
+    expect(sortFigures([c, b, a], [{ key: 'scale', dir: 'asc' }]).map((f) => f.name)).toEqual(['a', 'b', 'c']);
+    expect(sortFigures([c, b, a], [{ key: 'scale', dir: 'desc' }]).map((f) => f.name)).toEqual(['b', 'a', 'c']);
+  });
+  it('여러 기준', () => expect(sortFigures([c, a, b], [{ key: 'price', dir: 'desc' }, { key: 'name', dir: 'asc' }]).map((f) => f.name)).toEqual(['b', 'c', 'a']));
+  it('머리글 누르기: 오름, 내림, 해제', () => {
+    let s = toggleSort([], 'price', false);
+    s = toggleSort(s, 'name', true);
+    expect(s).toHaveLength(2);
+    s = toggleSort(s, 'price', true);
+    expect(s[0].dir).toBe('desc');
+    expect(toggleSort(s, 'price', true)).toEqual([{ key: 'name', dir: 'asc' }]);
+  });
+  it('주소로 저장했다가 그대로 복원한다', () => {
+    const q = parseQuery(new URLSearchParams('q=세레&status=owned,이상함&series=-&sort=price:desc,나쁨:asc&dup=1'));
+    expect(q.status).toEqual(['owned']);
+    expect(q.sort).toEqual([{ key: 'price', dir: 'desc' }]);
+    expect(parseQuery(new URLSearchParams(stringifyQuery(q)))).toEqual(q);
+  });
+  it('미입력으로 거르기', () => expect(filterFigures([a, b, c], { q: '', status: [], facets: { scale: '-' }, dup: false, sort: [] })).toEqual([c]));
+});
+
+describe('박스 편집', () => {
+  it('어느 방향으로 그려도 되고 사진 밖은 잘린다', () => expect(rectFrom({ x: 50, y: 60 }, { x: -20, y: 10 }, 100, 100)).toEqual({ x: 0, y: 10, w: 50, h: 50 }));
+  it('옮겨도 크기는 그대로', () => expect(moveRect({ x: 80, y: 0, w: 20, h: 20 }, 50, -5, 100, 100)).toEqual({ x: 80, y: 0, w: 20, h: 20 }));
+  it('줄여도 뒤집히지 않는다', () => {
+    const r = resizeRect({ x: 10, y: 10, w: 40, h: 40 }, 'nw', 500, 500, 100, 100);
+    expect(r).toEqual({ x: 42, y: 42, w: 8, h: 8 });
+  });
+  it('확대해도 가리킨 점은 움직이지 않는다', () => {
+    const v = { k: 1, tx: 10, ty: 20 };
+    const z = zoomAt(v, 110, 120, 2, 0.1, 10);
+    expect([(110 - z.tx) / z.k, (120 - z.ty) / z.k]).toEqual([100, 100]);
+    expect(zoomAt(v, 0, 0, 100, 0.1, 10).k).toBe(10);
+  });
+  it('이미 있는 박스와 겹치는 탐지는 버린다', () => expect(mergeDetections([{ x: 0, y: 0, w: 10, h: 10 }], [{ x: 1, y: 0, w: 10, h: 10 }, { x: 50, y: 0, w: 10, h: 10 }])).toHaveLength(1));
+  it('되돌리기와 다시 하기', () => {
+    let h = { past: [] as number[], now: 0, future: [] as number[] };
+    h = historyReducer(h, { type: 'set', value: 1 });
+    h = historyReducer(h, { type: 'set', value: 2 });
+    h = historyReducer(h, { type: 'undo' });
+    expect(h.now).toBe(1);
+    expect(historyReducer(h, { type: 'redo' }).now).toBe(2);
+    expect(historyReducer(h, { type: 'set', value: 9 }).future).toEqual([]);
+  });
+});
+
+describe('로컬 탐지기', () => {
+  const paint = (W: number, H: number, blobs: [number, number, number, number][], shelf?: number) => {
+    const d = new Uint8Array(W * H * 3).fill(230);
+    const px = (x: number, y: number, v: number[]) => v.forEach((c, i) => (d[(y * W + x) * 3 + i] = c));
+    if (shelf) for (let y = shelf; y < shelf + 4; y++) for (let x = 0; x < W; x++) px(x, y, [90, 120, 110]);
+    for (const [bx, by, w, h] of blobs) for (let y = by; y < by + h; y++) for (let x = bx; x < bx + w; x++) px(x, y, (((x >> 2) + (y >> 2)) & 1) ? [60, 40, 120] : [200, 80, 60]);
+    return { data: d, width: W, height: H };
+  };
+  it('선반 위의 물체를 하나씩 찾는다', () => {
+    const blobs: [number, number, number, number][] = [[40, 60, 40, 100], [150, 80, 36, 80], [270, 50, 44, 110]];
+    const found = detectContours(paint(360, 240, blobs, 160));
+    expect(found).toHaveLength(3);
+    found.forEach((f, i) => {
+      expect(Math.abs(f.x - blobs[i][0])).toBeLessThan(6);
+      expect(Math.abs(f.w - blobs[i][2])).toBeLessThan(10);
+    });
+  });
+  it('빈 사진과 너무 작은 사진에서는 아무것도 찾지 않는다', () => {
+    expect(detectContours(paint(200, 200, []))).toEqual([]);
+    expect(detectContours(paint(10, 10, []))).toEqual([]);
+  });
+  it('배경을 지운다', () => {
+    const a = floodMatte(paint(80, 80, [[25, 20, 30, 50]]));
+    expect(a[0]).toBe(0);
+    expect(a[45 * 80 + 40]).toBe(255);
+    // 왼쪽 테두리에 걸친 물체도 지우지 않는다
+    expect(floodMatte(paint(80, 80, [[0, 30, 40, 15]]))[38 * 80 + 20]).toBe(255);
+  });
+});
+
+describe('쇼케이스와 그림', () => {
+  const item = (i: number): ShowItem => ({ id: `${i}`, href: `/api/art/${i}`, aspect: 0.5, height: 10 + i, name: `이름${i}`, photo: false });
+  it('글자를 이스케이프한다', () => {
+    expect(xml('<script>"&\'')).toBe('&lt;script&gt;&quot;&amp;&#39;');
+    const s = showcaseSvg([{ ...item(1), name: '<img onerror=x>' }], { title: '</text><script>', owner: '', message: '', facts: [], format: 'portrait', theme: 'day', names: true });
+    expect(s).not.toContain('<script>');
+    expect(s).not.toContain('<img');
+  });
+  it('어떤 개수든 모두 담고 폭을 넘지 않는다', () => {
+    for (const k of [1, 2, 5, 9, 14]) {
+      const { rows, scale } = layoutRows(Array.from({ length: k }, (_, i) => item(i)), 900, 900, 26, 60);
+      expect(rows.flatMap((r) => r.items)).toHaveLength(k);
+      expect(rows.every((r) => r.items.length > 0)).toBe(true);
+      for (const r of rows) expect(r.items.reduce((s, i) => s + i.height * i.aspect * scale, 0)).toBeLessThanOrEqual(900);
+    }
+    expect(layoutRows([], 900, 900, 26, 60).rows).toEqual([]);
+  });
+  it('긴 이름을 줄인다', () => expect(clip('아주아주아주아주긴이름', 60, 20)).toMatch(/…$/));
+  it('카탈로그의 모든 그림이 그려지고 숫자가 깨지지 않는다', () => {
+    for (const k of Object.keys(ART)) expect(renderArt(k)).not.toMatch(/NaN|undefined/);
+    for (const p of CATALOG) if (p.art) expect(renderArt(p.art)).toContain('<svg');
+    expect(renderArt('__proto__')).toBeNull();
+    expect(renderArt('없는것')).toBeNull();
+  });
+});
