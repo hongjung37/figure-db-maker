@@ -47,18 +47,19 @@ export function FigureTable({ list, all, sorts, onSort, options }: { list: Figur
   const remove = useDeleteFigures();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState<{ id: string; key: EditKey } | null>(null);
-  const last = useRef<number>(-1);
+  /** 마지막으로 누른 행. 거르거나 정렬하면 행 번호가 바뀌므로 피규어로 기억한다 */
+  const last = useRef('');
   const chosen = all.filter((f) => picked.has(f.id)).map((f) => f.id);
 
   const toggle = (i: number, on: boolean, range: boolean) => {
     const next = new Set(picked);
-    const from = range && last.current >= 0 ? Math.min(last.current, i) : i;
-    const to = range && last.current >= 0 ? Math.max(last.current, i) : i;
+    const at = range ? list.findIndex((f) => f.id === last.current) : -1;
+    const [from, to] = at < 0 ? [i, i] : [Math.min(at, i), Math.max(at, i)];
     for (let k = from; k <= to; k++) {
       if (on) next.add(list[k].id);
       else next.delete(list[k].id);
     }
-    last.current = i;
+    last.current = list[i].id;
     setPicked(next);
   };
   const save = (f: FigureView, key: EditKey, v: unknown) => {

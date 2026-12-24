@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { FigureView } from '../src/lib/domain';
 import { center, drag, getCabinet, makeCabinet, makeFigure, rect } from './helpers';
 
 const tray = (page: Page, name: string) => page.getByLabel('미배치 피규어').getByRole('button', { name });
@@ -140,4 +141,36 @@ test('배치 화면에서 삭제한 것을 되돌리면 선반에도 돌아오�
   await nudge(page, b.id);
   await expect.poll(async () => (await getCabinet(request, cab.id)).placements.find((p) => p.figureId === b.id)?.x).toBe(31);
   expect(await ids()).toEqual([a.id, b.id].sort());
+});
+
+test('정렬 알림의 되돌리기는 정렬만 되돌리고, 그 뒤에 옮기면 사라진다', async ({ page, request }) => {
+  const tag = `정렬${Date.now() % 100000}`;
+  const made: FigureView[] = [];
+  for (const height of [10, 20, 28]) made.push(await makeFigure(request, { name: `${tag} ${height}`, status: 'owned', height, width: 10, depth: 10 }));
+  const cab = await makeCabinet(request, { name: tag, width: 80, depth: 30, tiers: [30] });
+  await request.put(`/api/cabinets/${cab.id}/placements`, { data: made.map((f, i) => ({ figureId: f.id, tierId: cab.tiers[0].id, x: 3 + i * 25, z: 10 })) });
+  const xs = async () => {
+    const now = (await getCabinet(request, cab.id)).placements;
+    return made.map((f) => now.find((p) => p.figureId === f.id)?.x);
+  };
+  await page.goto(`/planner?cabinet=${cab.id}`);
+  await expect(front(page, made[0].id)).toBeVisible();
+  const sort = () => page.getByLabel('배치 요약').getByRole('button', { name: '키 순서' }).click();
+  const undo = page.getByRole('button', { name: '되돌리기', exact: true });
+
+  await sort();
+  await expect.poll(xs).not.toEqual([3, 28, 53]);
+  await undo.click();
+  await expect.poll(xs).toEqual([3, 28, 53]);
+
+  await sort();
+  await expect(undo).toBeVisible();
+  const at = await center(front(page, made[0].id));
+  await page.mouse.click(at.x, at.y);
+  await expect(undo).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(undo).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(xs).toEqual([3, 28, 53]);
 });

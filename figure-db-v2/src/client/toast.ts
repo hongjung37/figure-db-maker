@@ -18,6 +18,12 @@ export function dismiss(id: number) {
   list = list.filter((t) => t.id !== id);
   emit();
 }
+/** key가 같은 알림을 치운다. 그 되돌리기가 더는 맞지 않을 때 쓴다 */
+export function dismissKey(key: string) {
+  if (!list.some((t) => t.key === key)) return;
+  list = list.filter((t) => t.key !== key);
+  emit();
+}
 export function toast(text: string, opt: { tone?: Toast['tone']; action?: Toast['action']; key?: string } = {}) {
   const t: Toast = { id: ++seq, text, tone: opt.tone ?? 'info', action: opt.action, key: opt.key };
   list = [...list.filter((x) => !t.key || x.key !== t.key).slice(-2), t];

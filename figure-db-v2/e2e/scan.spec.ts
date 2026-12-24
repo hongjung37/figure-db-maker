@@ -161,3 +161,112 @@ test('사진을 다시 열면 바꾼 제목과 다른 사진으로 옮긴 연결
   await expect.poll(async () => (await getScene(request, x.id)).boxes.find((b) => b.label === '다른 박스')?.x).toBe(501);
   expect((await getFigure(request, f.id))?.box?.sceneId).toBe(y.id);
 });
+
+const plain = (id: string, label: string, x = 100) => ({ id, x, y: 100, w: 200, h: 300, label, source: 'manual', confidence: null, figureId: null });
+
+test('썸네일을 먼저 저장하고 연결해도 대표 사진이 되고, 지웠다가 되돌려도 썸네일이 남는다', async ({ page, request }) => {
+  const tag = `먼저${Date.now() % 100000}`;
+  const f = await makeFigure(request, { name: tag, character: tag, status: 'owned' });
+  const scene = await makeScene(request, tag);
+  const id = `first-${scene.id}`;
+  await request.put(`/api/scenes/${scene.id}/boxes`, { data: [plain(id, '아직')] });
+  await page.goto(`/scan/${scene.id}?box=${id}`);
+  await page.getByRole('button', { name: '썸네일로 저장' }).click();
+  await expect(page.getByText('사진이 없는 피규어와 연결하면 대표 사진이 됩니다', { exact: false })).toBeVisible();
+  const crop = (await getScene(request, scene.id)).boxes[0].crop;
+  expect(crop).toBeTruthy();
+  await page.getByLabel('연결할 피규어 찾기').fill(tag);
+  await page.getByLabel('연결할 피규어 찾기').press('Enter');
+  await expect.poll(async () => (await getFigure(request, f.id))?.image).toBe(crop);
+
+  await stage(page).focus();
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await getScene(request, scene.id)).boxes.length).toBe(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getScene(request, scene.id)).boxes[0]).toMatchObject({ crop, figureId: f.id });
+});
+
+test('박스에서 등록하다 사진 올리기만 실패해도 연결이 남는다', async ({ page, request }) => {
+  const tag = `실패${Date.now() % 100000}`;
+  const scene = await makeScene(request, tag);
+  const id = `fail-${scene.id}`;
+  await request.put(`/api/scenes/${scene.id}/boxes`, { data: [plain(id, tag)] });
+  await page.goto(`/scan/${scene.id}?box=${id}`);
+  await page.getByRole('button', { name: '새 피규어로 등록' }).click();
+  const sheet = page.locator('dialog');
+  await sheet.locator('input[type=file]').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('사진이 아님') });
+  await sheet.getByLabel('제품명').fill(tag);
+  await sheet.getByRole('button', { name: '추가', exact: true }).click();
+  await expect(page.getByText('사진은 올리지 못했습니다', { exact: false })).toBeVisible();
+  await sheet.getByRole('button', { name: '닫기' }).last().click();
+  // 직접 고른 사진이 없으니 박스를 잘라 대표 사진으로 쓴다
+  const linked = async () => (await getScene(request, scene.id)).boxes[0].figureId;
+  const made = (await linked())!;
+  expect(made).toBeTruthy();
+  await expect.poll(async () => (await getFigure(request, made))?.image).toBeTruthy();
+  await stage(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await getScene(request, scene.id)).boxes[0].x).toBe(101);
+  expect(await linked()).toBe(made);
+});
+
+test('모두 저장하는 동안 지운 박스는 건너뛰고, 옮긴 박스는 새 자리로 자른다', async ({ page, request }) => {
+  const scene = await makeScene(request, '모두 저장');
+  const id = (n: number) => `all${n}-${scene.id}`;
+  await request.put(`/api/scenes/${scene.id}/boxes`, { data: [1, 2, 3].map((n) => plain(id(n), `박스${n}`, n * 300)) });
+  let go = () => {};
+  const held = new Promise<void>((r) => (go = r));
+  let started = () => {};
+  const first = new Promise<void>((r) => (started = r));
+  await page.route('**/api/boxes/*/crop', async (route) => {
+    started();
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/scan/${scene.id}?box=${id(2)}`);
+  await page.getByRole('button', { name: '목록 보기' }).click();
+  await page.getByRole('button', { name: '모든 박스를 썸네일로 저장' }).click();
+  await first;
+  await page.getByRole('button', { name: /박스2/ }).click();
+  await page.getByRole('button', { name: '박스 삭제' }).click();
+  await page.getByRole('button', { name: /박스3/ }).click();
+  await stage(page).focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowDown');
+  go();
+  await expect(page.getByText('썸네일 2개를 저장했습니다')).toBeVisible();
+  const left = (await getScene(request, scene.id)).boxes;
+  expect(left.map((b) => [b.id, !!b.crop, b.y]).sort()).toEqual([[id(1), true, 100], [id(3), true, 130]]);
+});
+
+test.describe('손가락', () => {
+  test.use({ hasTouch: true });
+  test('두 손가락으로 벌리면 확대만 되고 박스는 그대로다', async ({ page, request }) => {
+    const scene = await makeScene(request, '두 손가락');
+    const id = `pinch-${scene.id}`;
+    await request.put(`/api/scenes/${scene.id}/boxes`, { data: [{ ...plain(id, '큰 박스'), x: 300, y: 300, w: 700, h: 700 }] });
+    await page.goto(`/scan/${scene.id}?box=${id}`);
+    const before = await rect(outline(page));
+    const [cx, cy] = [before.x + before.width / 2, before.y + before.height / 2];
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: string, xs: number[]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: xs.map((x, i) => ({ x, y: cy, id: i })) });
+    await touch('touchStart', [cx - 40]);
+    await touch('touchStart', [cx - 40, cx + 40]);
+    for (let d = 45; d <= 80; d += 5) await touch('touchMove', [cx - d, cx + d]);
+    await touch('touchEnd', [cx - 80]);
+    // 남은 손가락을 움직여도 끌리지 않는다
+    await touch('touchMove', [cx - 120]);
+    await touch('touchEnd', []);
+    const after = await rect(outline(page));
+    expect(Math.abs(after.width / before.width - 2)).toBeLessThan(0.1);
+    expect(Math.abs(after.x + after.width / 2 - cx)).toBeLessThan(3);
+
+    // 한 손가락으로는 전처럼 박스를 옮긴다
+    await touch('touchStart', [cx]);
+    for (let d = 5; d <= 30; d += 5) await touch('touchMove', [cx + d]);
+    await touch('touchEnd', []);
+    await expect.poll(async () => (await getScene(request, scene.id)).boxes[0].x).toBeGreaterThan(300);
+    const stored = (await getScene(request, scene.id)).boxes[0];
+    expect(Math.abs(stored.x - 300 - (30 * 700) / after.width)).toBeLessThan(2);
+    expect(stored).toMatchObject({ y: 300, w: 700, h: 700 });
+  });
+});

@@ -103,6 +103,23 @@ export function useDeleteFigures() {
   };
 }
 
+/** 의도한 중복 표시. 바꿀 때마다 지금 목록에서 더하고 빼서, 하나를 되돌려도 다른 표시가 사라지지 않는다. */
+export function useIgnoredPairs() {
+  const qc = useQueryClient();
+  const save = useSaveSettings();
+  const now = async () => (await qc.ensureQueryData({ queryKey: ['settings'], queryFn: SHARED.settings })).ignoredPairs;
+  return {
+    /** 새로 더한 쌍만 돌려준다 */
+    add: async (pairs: string[]) => {
+      const had = await now();
+      const fresh = pairs.filter((p) => !had.includes(p));
+      await save({ ignoredPairs: [...had, ...fresh] });
+      return fresh;
+    },
+    remove: async (pairs: string[]) => save({ ignoredPairs: (await now()).filter((p) => !pairs.includes(p)) }),
+  };
+}
+
 export function useSaveSettings() {
   const qc = useQueryClient();
   return async (patch: Partial<Settings>) => {

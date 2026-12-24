@@ -86,7 +86,8 @@ export function parseDate(raw: string): { value: string | null; partial?: 'year'
   const s = raw.normalize('NFKC').trim();
   if (!s) return { value: null };
   const p2 = (v: string) => v.padStart(2, '0');
-  let m = s.match(/^(\d{4})\s*년?$/);
+  // 기존 Figure-DB의 구매연도에는 '2021이전'도 있다
+  let m = s.match(/^(\d{4})\s*년?\s*(?:이전)?$/);
   if (m) return { value: `${m[1]}-01-01`, partial: 'year' };
   m = s.match(/^(\d{4})\s*[-./년]\s*(\d{1,2})\s*월?$/);
   if (m) return isRealDate(`${m[1]}-${p2(m[2])}-01`) ? { value: `${m[1]}-${p2(m[2])}-01`, partial: 'month' } : undefined;
@@ -116,9 +117,10 @@ export function parseCategory(raw: string): { category: Category; subtype: strin
   if (/스케일|scale/.test(n)) return { category: 'scale', subtype: '' };
   if (/넨도|데포르메|sd|미니|가챠|캡슐|nendo|chibi/.test(n)) return { category: 'sd', subtype: raw.trim() };
   if (/피그마|액션|가동|figma|action/.test(n)) return { category: 'action', subtype: raw.trim() };
-  if (/프라|건프라|모델|kit|model/.test(n)) return { category: 'kit', subtype: raw.trim() };
+  // '프라이즈'가 프라모델의 '프라'에 먼저 걸리지 않게 앞에 둔다
   if (/경품|프라이즈|prize/.test(n)) return { category: 'prize', subtype: norm(raw) === '경품피규어' ? '' : raw.trim() };
-  if (/아크릴|뱃지|배지|키링|포스터|브로마이드|카드|굿즈|인형|스티커|goods/.test(n)) return { category: 'goods', subtype: raw.trim() };
+  if (/프라|모델|kit|model/.test(n)) return { category: 'kit', subtype: raw.trim() };
+  if (/아크릴|뱃지|배지|키링|포스터|브로마이드|카드|굿즈|인형|누이|스티커|블루레이|앨범|goods|^(책|옷)$/.test(n)) return { category: 'goods', subtype: raw.trim() };
   return { category: 'etc', subtype: n === '기타' ? '' : raw.trim() };
 }
 
@@ -264,20 +266,31 @@ const csv = (fields: string[], data: (string | number)[][]) => '\uFEFF' + Papa.u
 export const toCsv = (list: Figure[]) => csv(FIELDS.map((f) => f.label), list.map((f) => FIELDS.map((d) => cell(f, d))));
 
 const LEGACY_TYPE: Record<Category, string> = { scale: '스케일피규어', sd: '넨도로이드', action: '기타', kit: '기타', prize: '경품피규어', goods: '기타', etc: '기타' };
+/** 위시는 기존 Figure-DB에 없는 상태다. 다른 상태로 바꾸면 뜻이 달라지므로 그대로 적는다 */
 const LEGACY_STATUS: Record<Status, string> = { owned: '보유', preorder: '예약', wish: '위시', sold: '판매' };
+/** 기존 Figure-DB가 종류로 정하는 대분류. 상위 폴더 backend의 infer_major_category와 같은 규칙이다 */
+const LEGACY_MAJOR: Record<string, string> = {
+  ...Object.fromEntries(['아크릴', '캔뱃지', '키링', '브로마이드+포스터', '카드지갑'].map((t) => [t, '소형·지류 굿즈'])),
+  ...Object.fromEntries(['책', '블루레이', '음악 앨범'].map((t) => [t, '서적·미디어'])),
+  ...Object.fromEntries(['누이', '옷'].map((t) => [t, '인형·의류·기타'])),
+};
+/** 그쪽에 없는 종류의 굿즈는 '기타'가 든 대분류로 보낸다 */
+const legacyMajor = (f: Figure) => LEGACY_MAJOR[f.subtype] ?? (f.category === 'goods' ? '인형·의류·기타' : '피규어');
+/** 구매연도 선택지는 2022부터고, 그 앞은 '2021이전' 하나다 */
+const legacyYear = (date: string | null) => (!date ? '' : date < '2022' ? '2021이전' : date.slice(0, 4));
 
 export function toLegacyCsv(list: Figure[]): string {
   return csv(
     LEGACY_HEADERS,
     list.map((f) => [
       guard(displayName(f)),
-      f.category === 'goods' ? '굿즈' : '피규어',
+      legacyMajor(f),
       guard(f.subtype || LEGACY_TYPE[f.category]),
       guard(f.genre),
       guard(f.series),
       LEGACY_STATUS[f.status],
       guard(f.selection),
-      f.purchaseDate?.slice(0, 4) ?? '',
+      legacyYear(f.purchaseDate),
       f.price ?? '',
       guard(f.location),
       guard(f.name),

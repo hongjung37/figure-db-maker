@@ -69,6 +69,8 @@ export const boxInput = z.object({
   source: z.enum(['auto', 'manual']),
   confidence: z.number().min(0).max(1).nullable(),
   figureId: id.nullable(),
+  /** 지웠다가 되돌린 박스의 썸네일. 이미 있는 박스에서는 서버가 아는 값을 쓴다 */
+  crop: z.string().max(200).nullish(),
 });
 
 const dim = z.number('숫자를 입력하세요').min(5, '5cm 이상이어야 합니다').max(400, '400cm 이하로 입력하세요');

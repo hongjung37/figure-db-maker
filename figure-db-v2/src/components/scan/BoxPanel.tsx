@@ -27,7 +27,8 @@ interface Props {
   onRemove: (id: string) => void;
   onLink: (id: string, figureId: string | null) => void;
   onFlush: () => Promise<void>;
-  onCrop: (b: Box, cutout: boolean) => Promise<void>;
+  /** 대표 사진이 바뀐 피규어의 id를 돌려준다 */
+  onCrop: (id: string, cutout: boolean) => Promise<string | null>;
   onCropAll: () => Promise<void>;
   bulk: string;
 }
@@ -115,8 +116,9 @@ function One({ box, img, figures, sceneId, onSelect, onPatch, onRemove, onLink, 
   const crop = async (cut: boolean) => {
     setBusy(cut ? 'cut' : 'crop');
     try {
-      await onCrop(box, cut);
-      toast(f ? `${displayName(f)}의 대표 사진으로 저장했습니다` : '썸네일을 저장했습니다. 피규어와 연결하면 대표 사진이 됩니다');
+      const owner = await onCrop(box.id, cut);
+      const who = owner && figures.find((x) => x.id === owner);
+      toast(who ? `${displayName(who)}의 대표 사진으로 저장했습니다` : '썸네일을 저장했습니다. 사진이 없는 피규어와 연결하면 대표 사진이 됩니다');
     } catch (e) {
       toast(errorText(e), { tone: 'error' });
     } finally {
@@ -136,7 +138,7 @@ function One({ box, img, figures, sceneId, onSelect, onPatch, onRemove, onLink, 
       onCreated: async (nf) => {
         onLink(box.id, nf.id);
         // 직접 고른 사진이 없으면 이 박스를 잘라 대표 사진으로 쓴다
-        if (!nf.image && !nf.art) await onCrop({ ...box, figureId: nf.id }, false).catch((e) => toast(errorText(e), { tone: 'error' }));
+        if (!nf.image && !nf.art) await onCrop(box.id, false).catch((e) => toast(errorText(e), { tone: 'error' }));
       },
     });
   };

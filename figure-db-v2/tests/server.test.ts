@@ -10,7 +10,7 @@ import { createCabinet, listCabinets, savePlacements, updateCabinet } from '@/se
 import { openDb, type Db } from '@/server/db';
 import { createFigures, deleteFigures, listFigures, restoreFigures, updateFigures } from '@/server/figures';
 import { mediaPath, saveImage, sweepOrphans } from '@/server/media';
-import { getScene, listScenes, saveBoxes } from '@/server/scenes';
+import { getScene, listScenes, saveBoxes, setCrop } from '@/server/scenes';
 import { clearSamples, seedIfEmpty } from '@/server/seed';
 import { createShare, sharePayload } from '@/server/shares';
 
@@ -60,7 +60,7 @@ describe('연결 하나를 나눠 쓰기', () => {
     const [cab] = await listCabinets(db);
     const [scene] = await listScenes(db);
     const boxes = (await getScene(db, scene.id))!.boxes;
-    const all = await Promise.all(Array.from({ length: 8 }, () => [savePlacements(db, cab.id, cab.placements), saveBoxes(db, scene.id, boxes), listFigures(db)]).flat());
+    const all = await Promise.all(Array.from({ length: 8 }, () => [savePlacements(db, cab.id, cab.placements), saveBoxes(db, dir, scene.id, boxes), listFigures(db)]).flat());
     expect(all).toHaveLength(24);
     expect((await listCabinets(db))[0].placements).toHaveLength(cab.placements.length);
   });
@@ -145,27 +145,85 @@ describe('사진과 박스', () => {
     const box = (id: string, figureId: string | null, x = 10) => ({ id, x, y: 10, w: 50, h: 50, label: '', source: 'manual' as const, confidence: null, figureId });
     const before = (await getScene(db, a.id))!.boxes;
     const beforeB = (await getScene(db, b.id))!.boxes;
-    await saveBoxes(db, a.id, [...before, box('n1', f), box('n2', f)]);
+    await saveBoxes(db, dir, a.id, [...before, box('n1', f), box('n2', f)]);
     expect((await getScene(db, a.id))!.boxes.filter((x) => x.figureId === f)).toHaveLength(1);
-    await saveBoxes(db, b.id, [...beforeB, box('n3', f)]);
+    await saveBoxes(db, dir, b.id, [...beforeB, box('n3', f)]);
     expect((await getScene(db, a.id))!.boxes.filter((x) => x.figureId === f)).toHaveLength(0);
     expect((await listFigures(db, [f]))[0].box?.sceneId).toBe(b.id);
     // 두 박스의 연결을 맞바꿔도 충돌하지 않는다
     const [g] = await createFigures(db, [{ name: '박스용 2' }]);
-    await saveBoxes(db, b.id, [box('n3', f), box('n4', g)]);
-    const swapped = await saveBoxes(db, b.id, [box('n3', g), box('n4', f)]);
+    await saveBoxes(db, dir, b.id, [box('n3', f), box('n4', g)]);
+    const swapped = await saveBoxes(db, dir, b.id, [box('n3', g), box('n4', f)]);
     expect(swapped!.find((x) => x.id === 'n3')!.figureId).toBe(g);
-    await saveBoxes(db, a.id, before);
-    await saveBoxes(db, b.id, beforeB);
+    await saveBoxes(db, dir, a.id, before);
+    await saveBoxes(db, dir, b.id, beforeB);
   });
   it('사진 밖으로 나간 박스는 자르고, 완전히 벗어난 것과 없는 피규어 연결은 버린다', async () => {
     const [s] = await listScenes(db);
     const keep = (await getScene(db, s.id))!.boxes;
     const base = { y: 0, w: 100, h: 100, label: '', source: 'manual' as const, confidence: null };
-    const r = await saveBoxes(db, s.id, [{ ...base, id: 'e1', x: s.width - 40, figureId: 'nope' }, { ...base, id: 'e2', x: s.width + 500, figureId: null }]);
+    const r = await saveBoxes(db, dir, s.id, [{ ...base, id: 'e1', x: s.width - 40, figureId: 'nope' }, { ...base, id: 'e2', x: s.width + 500, figureId: null }]);
     expect(r).toHaveLength(1);
     expect(r![0]).toMatchObject({ w: 40, figureId: null });
-    await saveBoxes(db, s.id, keep);
+    await saveBoxes(db, dir, s.id, keep);
+  });
+  const picture = async (width: number, height: number) => saveImage(dir, 'crops', await sharp({ create: { width, height, channels: 3, background: '#345' } }).png().toBuffer(), 1000);
+  const plain = (id: string, figureId: string | null = null, crop: string | null = null) => ({ id, x: 10, y: 10, w: 50, h: 50, label: '', source: 'manual' as const, confidence: null, figureId, crop });
+  const photo = async (id: string) => (await listFigures(db, [id]))[0];
+  it('썸네일을 저장한 박스를 연결하면 대표 사진이 되고, 이미 있는 사진과 그림은 바꾸지 않는다', async () => {
+    const [s] = await listScenes(db);
+    const keep = (await getScene(db, s.id))!.boxes;
+    const [bare, drawn, own] = await createFigures(db, [{ name: '사진 없음' }, { name: '그림 있음', art: 'mk2' }, { name: '사진 있음' }]);
+    const mine = await picture(20, 20);
+    await saveBoxes(db, dir, s.id, [...keep, plain('c1'), plain('c2'), plain('c3', own)]);
+    await setCrop(db, { id: 'c3', figureId: own }, mine);
+    await saveBoxes(db, dir, s.id, [...keep, plain('c1'), plain('c2'), plain('c3')]);
+    const [p1, p2] = [await picture(30, 60), await picture(40, 40)];
+    expect(await setCrop(db, { id: 'c1', figureId: null }, p1)).toEqual({ figureId: null });
+    await setCrop(db, { id: 'c2', figureId: null }, p2);
+    await saveBoxes(db, dir, s.id, [...keep, plain('c1', bare), plain('c2', drawn), plain('c3')]);
+    expect(await photo(bare)).toMatchObject({ image: p1.rel, imageW: 30, imageH: 60 });
+    expect((await photo(drawn)).image).toBeNull();
+    await saveBoxes(db, dir, s.id, [...keep, plain('c1'), plain('c2', own), plain('c3')]);
+    expect((await photo(own)).image).toBe(mine.rel);
+    await saveBoxes(db, dir, s.id, keep);
+  });
+  it('자르는 사이에 연결을 바꾸면 이전 피규어의 사진은 그대로다', async () => {
+    const [s] = await listScenes(db);
+    const keep = (await getScene(db, s.id))!.boxes;
+    const [a, b, own] = await createFigures(db, [{ name: '이전' }, { name: '바꾼 것' }, { name: '제 사진' }]);
+    const [first, second, third] = [await picture(20, 20), await picture(21, 21), await picture(22, 22)];
+    await saveBoxes(db, dir, s.id, [...keep, plain('r1', a), plain('r2', own)]);
+    const was = { id: 'r1', figureId: a };
+    expect(await setCrop(db, was, first)).toEqual({ figureId: a });
+    await setCrop(db, { id: 'r2', figureId: own }, second);
+    // 지난 썸네일을 받은 b에는 새로 자른 것이 들어간다
+    await saveBoxes(db, dir, s.id, [...keep, plain('r1', b), plain('r2', own)]);
+    expect(await setCrop(db, was, third)).toEqual({ figureId: b });
+    expect([(await photo(a)).image, (await photo(b)).image]).toEqual([first.rel, third.rel]);
+    // 자기 사진이 있는 피규어로 바꿨으면 박스에만 남는다
+    await saveBoxes(db, dir, s.id, [...keep, plain('r1', own)]);
+    expect(await setCrop(db, was, first)).toEqual({ figureId: null });
+    expect((await photo(own)).image).toBe(second.rel);
+    await saveBoxes(db, dir, s.id, keep);
+    expect(await setCrop(db, was, first)).toBeNull();
+  });
+  it('지웠다가 되돌린 박스는 썸네일도 돌아오고, 이미 있는 박스의 썸네일은 보낸 값으로 바뀌지 않는다', async () => {
+    const [s] = await listScenes(db);
+    const keep = (await getScene(db, s.id))!.boxes;
+    const crop = async (id: string) => (await getScene(db, s.id))!.boxes.find((b) => b.id === id)?.crop;
+    const { rel } = await picture(20, 20);
+    await saveBoxes(db, dir, s.id, [...keep, plain('u1')]);
+    await setCrop(db, { id: 'u1', figureId: null }, { rel, width: 20, height: 20 });
+    await saveBoxes(db, dir, s.id, [...keep, plain('u1')]);
+    expect(await crop('u1')).toBe(rel);
+    await saveBoxes(db, dir, s.id, keep);
+    await saveBoxes(db, dir, s.id, [...keep, plain('u1', null, rel)]);
+    expect(await crop('u1')).toBe(rel);
+    // 없는 파일이나 다른 폴더의 파일은 받지 않는다
+    await saveBoxes(db, dir, s.id, [...keep, plain('u2', null, 'crops/none.webp'), plain('u3', null, s.image), plain('u4', null, '../figure-db.sqlite')]);
+    expect([await crop('u2'), await crop('u3'), await crop('u4')]).toEqual([null, null, null]);
+    await saveBoxes(db, dir, s.id, keep);
   });
   it('이미지가 아닌 파일은 거절하고, EXIF 방향을 반영해 저장한다', async () => {
     await expect(saveImage(dir, 'scenes', Buffer.from('hello'), 1000)).rejects.toThrow('읽을 수 없는');

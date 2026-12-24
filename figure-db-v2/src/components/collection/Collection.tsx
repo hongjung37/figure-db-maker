@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { ArrowDownUp, LayoutGrid, Plus, Ruler, Search, SlidersHorizontal, Table2, X } from 'lucide-react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useFigures, useSaveSettings, useSettings } from '@/client/data';
+import { useFigures, useIgnoredPairs, useSettings } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
 import { CATEGORY_LABEL, dateLabel, STATUS_LABEL, STATUSES, won, type Category, type Status } from '@/lib/domain';
@@ -187,12 +187,10 @@ const DupHint = ({ n, onOpen }: { n: number; onOpen: () => void }) => (
 
 function DupReview({ groups, onLeave }: { groups: DupGroup<FigureView>[]; onLeave: () => void }) {
   const { openFigure } = useUi();
-  const { ignoredPairs } = useSettings();
-  const save = useSaveSettings();
+  const ignored = useIgnoredPairs();
   const ignore = async (g: DupGroup<FigureView>) => {
-    const add = g.items.flatMap((a, i) => g.items.slice(i + 1).map((b) => pairKey(a.id, b.id)));
-    await save({ ignoredPairs: [...new Set([...ignoredPairs, ...add])] });
-    toast('의도한 중복으로 표시했습니다', { action: { label: '되돌리기', run: () => void save({ ignoredPairs }) } });
+    const added = await ignored.add(g.items.flatMap((a, i) => g.items.slice(i + 1).map((b) => pairKey(a.id, b.id))));
+    toast('의도한 중복으로 표시했습니다', { action: { label: '되돌리기', run: () => void ignored.remove(added) } });
   };
   return (
     <section className="mt-6">
