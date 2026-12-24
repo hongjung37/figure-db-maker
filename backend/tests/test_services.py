@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
+
 import pytest
+import requests
 from PIL import Image
 
 from backend.app.services import search, vision
@@ -33,6 +36,32 @@ def test_build_provider_needs_keys():
     with pytest.raises(search.ProviderNotConfiguredError):
         search.build_provider("bing", {})
     assert search.build_provider("serpapi", {"serpapi_api_key": "k"}).name == "serpapi"
+
+
+def test_serpapi_uploads_then_ranks_matches(tmp_path, monkeypatch):
+    photo = tmp_path / "a.jpg"
+    Image.new("RGB", (60, 60), "red").save(photo)
+    calls: list[tuple] = []
+    matches = [
+        {"title": "어디선가 본 치노", "link": "https://blog.example/1"},
+        {"title": "핀", "link": "https://www.pinterest.com/pin/1"},
+        {"title": "Nendoroid Chino", "link": "https://www.goodsmile.info/ja/product/1?x=1", "thumbnail": "https://t.example/1.jpg"},
+    ]
+
+    def request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        res = requests.Response()
+        res.status_code = 200
+        res._content = json.dumps({"image_id": "abc"} if url.endswith("/image") else {"visual_matches": matches}).encode()
+        return res
+
+    monkeypatch.setattr(search.requests, "request", request)
+    found = search.SerpApiLensProvider("k").search(photo, top_k=3)
+    assert [(c["title"], c["source_domain"]) for c in found] == [("Nendoroid Chino", "goodsmile.info"), ("어디선가 본 치노", "blog.example")]
+    (up, up_url, up_args), (get, get_url, get_args) = calls
+    assert (up, up_url, up_args["data"]) == ("POST", "https://serpapi.com/image", {"api_key": "k"})
+    assert (get, get_url) == ("GET", "https://serpapi.com/search")
+    assert get_args["params"] == {"engine": "google_lens", "image_id": "abc", "api_key": "k", "hl": "en"}
 
 
 def test_normalize_prompt():

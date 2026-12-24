@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { dialogOpen, isTyping } from '@/client/history';
+import { SHARED } from '@/client/data';
 import { dismiss, useToasts } from '@/client/toast';
 import { UiProvider, useUi } from '@/client/ui-state';
 import type { Cabinet, FigureView, SceneSummary } from '@/lib/domain';
@@ -82,7 +83,8 @@ function Shell({ children }: { children: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setPalette(true);
+        // 피규어를 고치던 중에 다른 것을 열면 쓰던 내용이 사라진다
+        if (!dialogOpen()) setPalette(true);
       } else if (e.key === '/' && !isTyping(e.target) && !dialogOpen()) {
         e.preventDefault();
         setPalette(true);
@@ -137,7 +139,10 @@ function Shell({ children }: { children: ReactNode }) {
 export function AppShell({ children, initial }: { children: ReactNode; initial: { figures: FigureView[]; cabinets: Cabinet[]; scenes: SceneSummary[]; settings: Settings } }) {
   const [qc] = useState(() => {
     const c = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: true } } });
-    for (const [k, v] of Object.entries(initial)) c.setQueryData([k], v);
+    for (const [k, v] of Object.entries(initial)) {
+      c.setQueryDefaults([k], { queryFn: SHARED[k as keyof typeof SHARED] as () => Promise<unknown> });
+      c.setQueryData([k], v);
+    }
     return c;
   });
   return (

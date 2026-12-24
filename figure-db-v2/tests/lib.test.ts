@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { historyReducer } from '@/client/history';
+import { cameFrom, follow, samePlacements, type Layout } from '@/lib/layout';
+import { autoPurchase } from '@/lib/purchase';
 import { ART, renderArt } from '@/lib/art';
 import { rows as backupRows } from '@/lib/backup';
 import { CATALOG } from '@/lib/catalog';
-import { addMonths, sceneTitle, type Figure, type FigureView, type Placement } from '@/lib/domain';
+import { addMonths, sceneTitle, type Figure, type FigureView, type Payment, type Placement } from '@/lib/domain';
 import { compareFigures, findDuplicates, pairKey } from '@/lib/duplicates';
 import { cropArea, mergeDetections, moveRect, rectFrom, resizeRect, zoomAt } from '@/lib/geometry';
 import { autoMap, interpretRows, isLegacyCsv, LEGACY_HEADERS, parseCategory, parseCsv, parseDate, parseJson, parseMoney, parseStatus, photoColumn, toCsv, toJson, toLegacyCsv, toMarkdown, decodeText } from '@/lib/io';
@@ -274,6 +276,13 @@ describe('박스 편집', () => {
     expect(historyReducer(h, { type: 'redo' }).now).toBe(2);
     expect(historyReducer(h, { type: 'set', value: 9 }).future).toEqual([]);
   });
+  it('밖에서 바뀐 것은 되돌리기 기록 전체에 입히고, 그 사이 한 일은 남긴다', () => {
+    const up = (v: number) => v + 10;
+    const h = { past: [1], now: 2, future: [3] };
+    expect(historyReducer(h, { type: 'sync', from: 2, value: 12, map: up })).toEqual({ past: [11], now: 12, future: [13] });
+    expect(historyReducer({ ...h, now: 5 }, { type: 'sync', from: 2, value: 12, map: up }).now).toBe(15);
+    expect(historyReducer(h, { type: 'set', value: 7, map: up })).toEqual({ past: [11, 12], now: 7, future: [] });
+  });
 });
 
 describe('로컬 탐지기', () => {
@@ -334,4 +343,38 @@ describe('쇼케이스와 그림', () => {
     expect(renderArt('__proto__')).toBeNull();
     expect(renderArt('없는것')).toBeNull();
   });
+});
+
+describe('배치 기록', () => {
+  const p = (figureId: string, x = 0, tierId = 't') => ({ figureId, tierId, x, z: 0 });
+  const ids = (v: Layout) => [v.here, v.away].map((l) => l.map((q) => `${q.figureId}${q.x}`).sort().join());
+  it('순서만 다르면 같은 배치다', () => {
+    expect(samePlacements([p('a'), p('b')], [p('b'), p('a')])).toBe(true);
+    for (const other of [[p('a')], [p('a'), p('b', 1)], [p('a'), p('b', 0, 'u')], [p('a'), p('c')]]) expect(samePlacements([p('a'), p('b')], other)).toBe(false);
+  });
+  it('밖에서 바뀐 피규어만 고치고, 이 화면에서 한 일은 그대로 둔다', () => {
+    // 밖에서 b가 빠지고, c가 옮겨지고, d가 들어왔다. 여기서는 a를 5로 옮긴 참이다
+    const map = follow([p('a'), p('b'), p('c')], [p('a'), p('c', 9), p('d', 2)]);
+    expect(ids(map({ here: [p('a', 5), p('b'), p('c')], away: [p('d'), p('e')] }))).toEqual(['a5,c9,d2', 'e0']);
+    const v = { here: [p('a')], away: [] };
+    expect(follow([p('a')], [p('a')])(v)).toBe(v);
+  });
+  it('가져온 피규어의 원래 자리는 없던 기록에만 적는다', () => {
+    const map = cameFrom(p('f', 7, 'other'));
+    expect(ids(map({ here: [p('a')], away: [] }))).toEqual(['a0', 'f7']);
+    expect(ids(map({ here: [p('f', 1)], away: [] }))).toEqual(['f1', '']);
+    expect(ids(map({ here: [], away: [p('f', 3)] }))).toEqual(['', 'f3']);
+  });
+});
+
+it('저절로 만든 구매 내역만 골라낸다', () => {
+  const f = { status: 'owned' as const, price: 1000, purchaseDate: '2026-01-02' };
+  const full = { kind: 'full' as const, amount: 1000, dueDate: null, paidDate: '2026-01-02' };
+  const ship = { ...full, kind: 'shipping' as const, amount: 30 };
+  expect(autoPurchase(f, [full])).toBe(full);
+  expect(autoPurchase(f, [full, ship])).toBe(full);
+  expect(autoPurchase({ ...f, status: 'sold' }, [full])).toBe(full);
+  const written: Omit<Payment, 'id' | 'figureId'>[][] = [[], [ship], [full, full], [full, { ...full, kind: 'deposit' }], [{ ...full, amount: 999 }], [{ ...full, paidDate: '2026-01-03' }], [{ ...full, paidDate: null }], [{ ...full, dueDate: '2026-01-02' }]];
+  for (const pays of written) expect(autoPurchase(f, pays)).toBeUndefined();
+  for (const g of [{ ...f, status: 'preorder' as const }, { ...f, price: null }, { ...f, purchaseDate: null }]) expect(autoPurchase(g, [full])).toBeUndefined();
 });

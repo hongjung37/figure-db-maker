@@ -83,3 +83,61 @@ test('아주 빠르게 끌어도 손을 뗀 자리에 놓인다', async ({ page,
   await saved(page);
   expect(Math.abs((await getCabinet(request, cab.id)).placements[0].x - 35)).toBeLessThan(1.5);
 });
+
+/** 선반의 피규어를 골라 화살표로 조금 옮긴다. 배치 전체가 다시 저장된다 */
+async function nudge(page: Page, id: string) {
+  await front(page, id).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowRight');
+}
+
+test('다른 진열장에서 가져온 것을 되돌리면 원래 자리로 돌아간다', async ({ page, request }) => {
+  const tag = `이사${Date.now() % 100000}`;
+  const f = await makeFigure(request, { name: tag, status: 'owned', height: 20, width: 10, depth: 10 });
+  const [a, b] = [await makeCabinet(request, { name: `${tag}가`, width: 50, depth: 25, tiers: [30] }), await makeCabinet(request, { name: `${tag}나`, width: 50, depth: 25, tiers: [30] })];
+  const home = { figureId: f.id, tierId: b.tiers[0].id, x: 30, z: 6 };
+  await request.put(`/api/cabinets/${b.id}/placements`, { data: [home] });
+  const where = async () => [(await getCabinet(request, a.id)).placements.length, (await getCabinet(request, b.id)).placements];
+  await page.goto(`/planner?cabinet=${a.id}`);
+  await page.getByLabel('놓을 피규어 찾기').fill(tag);
+  await tray(page, tag).focus();
+  await page.keyboard.press('Enter');
+  await expect(front(page, f.id)).toBeVisible();
+  await expect.poll(where).toEqual([1, []]);
+
+  await page.keyboard.press('Control+z');
+  await expect(front(page, f.id)).toHaveCount(0);
+  await expect.poll(where).toEqual([0, [home]]);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(where).toEqual([1, []]);
+  // 내린 것을 두 번 되돌려도 원래 자리까지 간다
+  await page.keyboard.press('Delete');
+  await expect.poll(where).toEqual([0, []]);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(where).toEqual([0, [home]]);
+  await page.getByRole('tab', { name: `${tag}나` }).click();
+  await expect(front(page, f.id)).toBeVisible();
+});
+
+test('배치 화면에서 삭제한 것을 되돌리면 선반에도 돌아오고, 다음 저장에 지워지지 않는다', async ({ page, request }) => {
+  const tag = `복귀${Date.now() % 100000}`;
+  const [a, b] = [await makeFigure(request, { name: `${tag}가`, status: 'owned', height: 20, width: 10, depth: 10 }), await makeFigure(request, { name: `${tag}나`, status: 'owned', height: 20, width: 10, depth: 10 })];
+  const cab = await makeCabinet(request, { name: tag, width: 60, depth: 25, tiers: [30] });
+  await request.put(`/api/cabinets/${cab.id}/placements`, { data: [{ figureId: a.id, tierId: cab.tiers[0].id, x: 5, z: 5 }, { figureId: b.id, tierId: cab.tiers[0].id, x: 30, z: 5 }] });
+  const ids = async () => (await getCabinet(request, cab.id)).placements.map((p) => p.figureId).sort();
+  await page.goto(`/planner?cabinet=${cab.id}`);
+  await front(page, a.id).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '열기', exact: true }).click();
+  await page.locator('dialog footer').getByRole('button', { name: '삭제' }).click();
+  await expect(front(page, a.id)).toHaveCount(0);
+  expect(await ids()).toEqual([b.id]);
+  // 되돌리기 전에 한 일도 함께 남는다
+  await nudge(page, b.id);
+  await page.getByRole('button', { name: '되돌리기', exact: true }).click();
+  await expect(front(page, a.id)).toBeVisible();
+  await nudge(page, b.id);
+  await expect.poll(async () => (await getCabinet(request, cab.id)).placements.find((p) => p.figureId === b.id)?.x).toBe(31);
+  expect(await ids()).toEqual([a.id, b.id].sort());
+});

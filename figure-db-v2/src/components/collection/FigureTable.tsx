@@ -3,10 +3,11 @@ import { clsx } from 'clsx';
 import { ArrowDown, ArrowUp, Maximize2, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, errorText } from '@/client/api';
+import { flushSaves } from '@/client/autosave';
 import { useDeleteFigures, usePatchFigure, useRefresh } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
-import { displayName, STATUS_LABEL, STATUSES, won, type FigureView, type Status } from '@/lib/domain';
+import { displayName, STATUS_LABEL, STATUSES, won, type FigureView, type Placement, type Status } from '@/lib/domain';
 import { parseMoney } from '@/lib/io';
 import { toggleSort, type Facet, type Sort, type SortKey } from '@/lib/query';
 import { josa } from '@/lib/text';
@@ -78,13 +79,15 @@ export function FigureTable({ list, all, sorts, onSort, options }: { list: Figur
   const bulkStatus = async (status: Status) => {
     const before = all.filter((f) => picked.has(f.id)).map((f) => ({ id: f.id, status: f.status }));
     try {
-      await api('/api/figures/bulk', { method: 'POST', json: { ids: chosen, patch: { status } } });
+      const { lifted } = await api<{ lifted: Placement[] }>('/api/figures/bulk', { method: 'POST', json: { ids: chosen, patch: { status } } });
       await refresh();
       toast(`${chosen.length}개를 ${josa(STATUS_LABEL[status], '으로/로')} 바꿨습니다`, {
         action: { label: '되돌리기', run: async () => {
+          await flushSaves();
           for (const s of STATUSES) {
             const ids = before.filter((b) => b.status === s).map((b) => b.id);
-            if (ids.length) await api('/api/figures/bulk', { method: 'POST', json: { ids, patch: { status: s } } }).catch((e) => toast(errorText(e), { tone: 'error' }));
+            // 보유가 아니게 되면서 선반에서 내려온 것은 있던 자리로 돌려놓는다
+            if (ids.length) await api('/api/figures/bulk', { method: 'POST', json: { ids, patch: { status: s }, ...(s === 'owned' && lifted.length ? { back: lifted } : {}) } }).catch((e) => toast(errorText(e), { tone: 'error' }));
           }
           await refresh();
         } },

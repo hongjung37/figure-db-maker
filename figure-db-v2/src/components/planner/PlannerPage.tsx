@@ -2,13 +2,13 @@
 import { clsx } from 'clsx';
 import { Plus, Settings2 } from 'lucide-react';
 import { useState } from 'react';
-import { useCabinets } from '@/client/data';
+import { useFreshCabinets } from '@/client/data';
 import { Button, Empty } from '../ui';
 import { CabinetDialog } from './CabinetDialog';
 import { Planner } from './Planner';
 
 export function PlannerPage({ initialCabinet, initialFigure }: { initialCabinet?: string; initialFigure?: string }) {
-  const cabinets = useCabinets();
+  const { cabinets, ready } = useFreshCabinets();
   const [id, setId] = useState(initialCabinet);
   const [dialog, setDialog] = useState<'new' | 'edit' | null>(null);
   const cab = cabinets.find((c) => c.id === id) ?? cabinets[0];
@@ -28,7 +28,7 @@ export function PlannerPage({ initialCabinet, initialFigure }: { initialCabinet?
           <Button icon={Plus} onClick={() => setDialog('new')}>새 진열장</Button>
         </div>
       </div>
-      {cab ? (
+      {!ready ? <div className="h-[70vh]" /> : cab ? (
         <Planner key={`${cab.id}:${cab.width}x${cab.depth}:${cab.tiers.map((t) => `${t.id}${t.height}${t.cells}`).join()}`} cabinet={cab} initialFigure={initialFigure} />
       ) : (
         <Empty title="진열장을 하나 만들어 보세요" action={<Button variant="solid" icon={Plus} onClick={() => setDialog('new')}>새 진열장</Button>}>가로, 깊이, 층 높이를 넣으면 피규어를 실제 비율로 놓아 보고 들어가는지 바로 확인할 수 있습니다.</Empty>

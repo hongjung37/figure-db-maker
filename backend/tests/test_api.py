@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import csv
 import io
+from urllib.parse import quote_plus
 
+import pytest
+import requests
 from PIL import Image
 
 from backend.app import config, db, main
@@ -328,6 +331,54 @@ def test_batch_reports_partial_errors(client, scene, providers, monkeypatch):
 def test_batch_all_failed_is_502_and_missing_key_is_400(client, scene, providers):
     providers["gemini"].fail = True
     assert client.post(f"/api/scenes/{scene['id']}/search-batch", json={"provider": "gemini"}).status_code == 502
+
+
+SECRET = "serp+secret/key=="
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (401, "SERPAPI_API_KEY"),
+        (429, "한도"),
+        (500, "500"),
+        ("<html>", "읽지 못했습니다"),
+        (requests.Timeout, "제때"),
+        (requests.ConnectionError, "연결하지 못했습니다"),
+    ],
+)
+def test_serpapi_errors_never_show_the_key(client, scene, monkeypatch, reply, expected):
+    """키는 요청 주소에 들어간다. requests의 오류 문구에는 그 주소가 통째로 섞인다."""
+    sent: list[str] = []
+
+    def send(self, request, **_):
+        if request.url.endswith("/image"):
+            status, content = 200, b'{"image_id": "abc"}'
+        else:
+            sent.append(request.url)
+            if isinstance(reply, type):
+                raise reply(f"Max retries exceeded with url: {request.url}", request=request)
+            status, content = (reply, b"{}") if isinstance(reply, int) else (200, reply.encode())
+        res = requests.Response()
+        res.status_code, res._content, res.url, res.request = status, content, request.url, request
+        return res
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    monkeypatch.setattr(main, "get_env_settings", lambda: {"serpapi_api_key": SECRET})
+    item = scene["items"][0]["id"]
+    photo = {"file": ("a.jpg", image_bytes(), "image/jpeg")}
+    answers = [
+        client.post("/api/identify", files=photo, data={"provider": "serpapi"}),
+        client.post(f"/api/items/{item}/search", json={"provider": "serpapi", "variant": "raw"}),
+        client.post(f"/api/scenes/{scene['id']}/search-batch", json={"provider": "serpapi", "variant": "raw"}),
+    ]
+    assert len(sent) == 4 and all(quote_plus(SECRET) in url for url in sent)
+    for res in answers:
+        assert res.status_code == 502
+        detail = res.json()["detail"]
+        assert expected in detail
+        for leaked in (SECRET, quote_plus(SECRET), "api_key=", "serpapi.com"):
+            assert leaked not in detail
 
 
 def test_batch_without_key_is_400(client, scene):
