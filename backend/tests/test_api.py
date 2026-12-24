@@ -255,6 +255,33 @@ def test_recrop_gives_new_url_and_drops_old_files(client, scene, providers):
     assert body["raw_crop_url"].removeprefix("/media/") in files
 
 
+def test_recrop_while_matting_drops_the_old_cutout(client, scene, providers, monkeypatch):
+    item = scene["items"][0]
+    url = f"/api/items/{item['id']}"
+    real = main.vision.matting_rgba
+
+    def slow_matting(image):
+        # 누끼를 만드는 사이에 사용자가 영역을 다시 잡는다
+        assert client.patch(f"{url}/box", json={"box": [20, 20, 50, 60]}).status_code == 200
+        return real(image)
+
+    monkeypatch.setattr(main.vision, "matting_rgba", slow_matting)
+    res = client.post(f"{url}/search", json={"provider": "gemini", "variant": "white"})
+    assert res.status_code == 502
+    assert "다시 검색해 주세요" in res.json()["detail"]
+    assert providers["gemini"].calls == 0  # 옛 영역의 사진으로 유료 검색을 하지 않는다
+
+    row = db.get_item_row(item["id"])
+    assert row["white_crop_path"] is None
+    assert not [f for f in media_files() if "/white/" in f]
+
+    # 다시 검색하면 새 영역으로 만든다
+    monkeypatch.setattr(main.vision, "matting_rgba", real)
+    body = client.post(f"{url}/search", json={"provider": "gemini", "variant": "white"}).json()
+    stem = body["raw_crop_url"].rsplit("/", 1)[1]
+    assert body["white_crop_url"].endswith(f"/white/{stem}")
+
+
 def test_box_is_validated_and_clamped(client, scene):
     sid = scene["id"]
     assert client.post(f"/api/scenes/{sid}/items", json={"box": [50, 50, 10, 10]}).status_code == 422
