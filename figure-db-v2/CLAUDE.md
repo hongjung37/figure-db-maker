@@ -17,7 +17,7 @@ Next.js 코드를 쓰기 전에는 `AGENTS.md`의 안내대로 `node_modules/nex
 3. 3210 포트에 사용자가 켜 둔 서버가 있을 수 있다. `npm run build`는 그 서버가 쓰는 `.next`를 덮어쓰므로, 빌드 전에 서버를 꺼 달라고 한다. 마음대로 종료하지 않는다.
 4. TODO 껍데기, 동작 안 하는 버튼, 가짜 성공 메시지 금지.
 5. 커밋과 푸시는 사용자가 요청할 때만 한다.
-6. 상위 폴더 `figure-DB`는 기존 v1(FastAPI + Vite + Grounding DINO)이다. 읽기만 하고 수정하지 않는다. v1 서버는 시험할 때 직접 켜도 된다(사용자가 허락함). 그냥 켜면 v1의 `.env`를 읽고 v1의 `data/`에 쓰므로, 저장소 밖 임시 스크립트에서 `dotenv.load_dotenv`를 빈 함수로 바꾸고 `backend.app.config`의 `DATA_DIR`·`MEDIA_DIR`·`DB_PATH`를 임시 폴더로 돌린 뒤 `backend.app.main`을 불러 켠다. `HF_HUB_OFFLINE=1`이면 받아 둔 모델만 쓴다.
+6. 상위 폴더 `figure-DB`는 기존 v1(FastAPI + Vite + Grounding DINO)이다. 읽기만 하고 수정하지 않는다. v1 서버는 시험할 때 직접 켜도 된다(사용자가 허락함). 그냥 켜면 v1의 `.env`를 읽고 v1의 `data/`에 쓰므로, `FIGURE_DB_DATA`를 임시 폴더로, `FIGURE_DB_ENV_FILE`을 없는 파일로 주고 켠다(명령은 상위 `README.md`의 테스트 절). `dotenv.load_dotenv`를 빈 함수로 바꾸는 예전 방법으로는 이제 키를 막지 못한다. `HF_HUB_OFFLINE=1`이면 받아 둔 모델만 쓴다.
 
 데이터 손실이나 v1 수정이 걸린 결정만 묻고, 사소한 결정은 스스로 한다. 확인하지 못한 것은 확인하지 못했다고 말한다.
 

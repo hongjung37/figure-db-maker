@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { historyReducer } from '@/client/history';
 import { ART, renderArt } from '@/lib/art';
+import { rows as backupRows } from '@/lib/backup';
 import { CATALOG } from '@/lib/catalog';
 import { addMonths, sceneTitle, type Figure, type FigureView, type Placement } from '@/lib/domain';
 import { compareFigures, findDuplicates, pairKey } from '@/lib/duplicates';
-import { mergeDetections, moveRect, rectFrom, resizeRect, zoomAt } from '@/lib/geometry';
+import { cropArea, mergeDetections, moveRect, rectFrom, resizeRect, zoomAt } from '@/lib/geometry';
 import { autoMap, interpretRows, isLegacyCsv, LEGACY_HEADERS, parseCategory, parseCsv, parseDate, parseJson, parseMoney, parseStatus, photoColumn, toCsv, toJson, toLegacyCsv, toMarkdown, decodeText } from '@/lib/io';
 import { arrange, checkPlacements, dimsOf, efficiency, snap, type Dims } from '@/lib/planner';
 import { filterFigures, parseQuery, sortFigures, stringifyQuery, toggleSort } from '@/lib/query';
 import { clip, layoutRows, showcaseSvg, xml, type ShowItem } from '@/lib/showcase';
 import { computeStats, monthlyTimeline } from '@/lib/stats';
 import { chosung, josa, searchScore, similarity } from '@/lib/text';
-import { figureCreate, isRealDate } from '@/lib/validate';
+import { figureCreate, figureSnapshot, isRealDate } from '@/lib/validate';
 import { detectContours, floodMatte } from '@/lib/vision/contour';
 
 let n = 0;
@@ -150,6 +151,12 @@ describe('가져오기와 내보내기', () => {
     expect(a.warnings).toHaveLength(1);
     expect(b.errors).toHaveLength(1);
   });
+  it('기존 Figure-DB가 수식 방지로 붙인 따옴표를 뗀다', () => {
+    const { headers, rows } = parseCsv(`\uFEFF${LEGACY_HEADERS.join(',')}\r\n'=1+1,피규어,기타,애니=게임,'@SUM(A1),보유,,,72000.0,2.0,'-무제-,https://example.com/a,\r\n`);
+    const [r] = interpretRows(rows, autoMap(headers));
+    expect(r.errors).toEqual([]);
+    expect(r.data).toMatchObject({ name: '-무제-', character: '=1+1', series: '@SUM(A1)', genre: '애니=게임', price: 72000, refUrl: 'https://example.com/a' });
+  });
   it('외부 사진 주소는 칸에 넣지 않고 따로 알려 준다', () => {
     const rows = [{ 제품명: 'a', 썸네일: ' https://example.com/a.jpg ' }, { 제품명: 'b', 썸네일: '/media/x.jpg' }, { 제품명: 'c', 썸네일: 'javascript:alert(1)' }, { 제품명: 'd' }];
     const r = interpretRows(rows, autoMap(['제품명', '썸네일']));
@@ -251,6 +258,12 @@ describe('박스 편집', () => {
     expect([(110 - z.tx) / z.k, (120 - z.ty) / z.k]).toEqual([100, 100]);
     expect(zoomAt(v, 0, 0, 100, 0.1, 10).k).toBe(10);
   });
+  it('자를 곳은 사진 안의 정수 칸이고, 사진 밖이면 없다', () => {
+    expect(cropArea({ x: 10.6, y: 5.2, w: 20, h: 10 }, 100, 50)).toEqual({ left: 10, top: 5, width: 21, height: 11 });
+    expect(cropArea({ x: -30, y: -5, w: 50, h: 20 }, 100, 50)).toEqual({ left: 0, top: 0, width: 20, height: 15 });
+    expect(cropArea({ x: 90, y: 40, w: 500, h: 500 }, 100, 50)).toEqual({ left: 90, top: 40, width: 10, height: 10 });
+    for (const [x, y] of [[100, 0], [0, 50], [900, 900], [-60, 0], [0, -60]]) expect(cropArea({ x, y, w: 50, h: 50 }, 100, 50), `${x},${y}`).toBeNull();
+  });
   it('이미 있는 박스와 겹치는 탐지는 버린다', () => expect(mergeDetections([{ x: 0, y: 0, w: 10, h: 10 }], [{ x: 1, y: 0, w: 10, h: 10 }, { x: 50, y: 0, w: 10, h: 10 }])).toHaveLength(1));
   it('되돌리기와 다시 하기', () => {
     let h = { past: [] as number[], now: 0, future: [] as number[] };
@@ -311,6 +324,10 @@ describe('쇼케이스와 그림', () => {
     expect(layoutRows([], 900, 900, 26, 60).rows).toEqual([]);
   });
   it('긴 이름을 줄인다', () => expect(clip('아주아주아주아주긴이름', 60, 20)).toMatch(/…$/));
+  it('그림 이름은 추가, 되돌리기, 백업에서 같은 규칙을 쓴다', () => {
+    for (const [art, ok] of [['blank-scale', true], ['mk2', true], ['../x', false], ['', false]] as const)
+      for (const s of [figureCreate.shape.art, figureSnapshot.shape.art, backupRows.figures.shape.art]) expect(s.safeParse(art).success, art).toBe(ok);
+  });
   it('카탈로그의 모든 그림이 그려지고 숫자가 깨지지 않는다', () => {
     for (const k of Object.keys(ART)) expect(renderArt(k)).not.toMatch(/NaN|undefined/);
     for (const p of CATALOG) if (p.art) expect(renderArt(p.art)).toContain('<svg');

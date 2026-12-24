@@ -39,6 +39,20 @@ class NotionError(RuntimeError):
         self.status = status
 
 
+class InvalidDatabaseIdError(NotionError):
+    """데이터베이스 ID의 모양이 틀렸다. Notion을 부르기 전에 알린다."""
+
+
+def _clean_database_id(raw: str) -> str:
+    """하이픈을 뺀 32자리 ID. 요청 주소에 그대로 들어가므로 `../` 같은 다른 글자는 받지 않는다."""
+    db_id = raw.strip().replace("-", "")
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", db_id):
+        raise InvalidDatabaseIdError(
+            "Notion 데이터베이스 ID가 올바르지 않습니다. 데이터베이스 주소에 있는 32자리 영문·숫자만 넣어 주세요."
+        )
+    return db_id
+
+
 def _call(method: str, path: str, token: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
     """Notion을 부른다. 속도 제한(429)이면 알려 준 만큼 쉬고 다시 보낸다."""
     for attempt in range(4):
@@ -152,7 +166,7 @@ def export_items_to_notion(
     이미 비슷한 행이 있으면 만들지 않고 skipped에 그 행의 주소를 담는다.
     전체가 실패하면(토큰, 권한, 연결) NotionError를 던진다.
     """
-    clean_db_id = database_id.strip().replace("-", "")
+    clean_db_id = _clean_database_id(database_id)
     db_schema = _call("GET", f"/databases/{clean_db_id}", token).get("properties", {})
 
     # Locate title property name (supports '유형', 'Name', etc.)
@@ -279,12 +293,13 @@ def export_items_to_notion(
                         },
                     }
                 )
-            if (item.get("reference_url") or "").startswith("http"):
+            reference_url = (item.get("reference_url") or "").strip()
+            if reference_url.startswith(("http://", "https://")):
                 children.append(
                     {
                         "object": "block",
                         "type": "bookmark",
-                        "bookmark": {"url": item["reference_url"]},
+                        "bookmark": {"url": reference_url},
                     }
                 )
 

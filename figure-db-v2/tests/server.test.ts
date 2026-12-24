@@ -49,6 +49,12 @@ describe('시드', () => {
   });
 });
 
+it('주소에서 뜻이 있는 글자가 폴더 이름에 있어도 그 폴더에 DB를 만든다', async () => {
+  const d = path.join(process.env.FIGURE_DB_TEST_ROOT!, '진열장 #1 100%41');
+  await createFigures(await openDb(d), [{ name: '시험' }]);
+  expect(fs.existsSync(path.join(d, 'figure-db.sqlite'))).toBe(true);
+});
+
 describe('연결 하나를 나눠 쓰기', () => {
   it('저장이 겹쳐 들어와도 거절하지 않고 차례로 처리한다', async () => {
     const [cab] = await listCabinets(db);

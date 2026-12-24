@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import io
 
 from PIL import Image
@@ -113,6 +114,12 @@ def test_identify_without_key_is_400(client):
     res = client.post("/api/identify", files={"file": JPEG}, data={"provider": "gemini"})
     assert res.status_code == 400
     assert "GEMINI_API_KEY" in res.json()["detail"]
+
+
+def test_identify_both_without_any_key_is_400(client):
+    res = client.post("/api/identify", files={"file": JPEG}, data={"provider": "both"})
+    assert res.status_code == 400
+    assert "GEMINI_API_KEY" in res.json()["detail"] and "SERPAPI_API_KEY" in res.json()["detail"]
 
 
 def test_identify_both_merges_and_reports_partial_failure(client, providers):
@@ -341,3 +348,21 @@ def test_old_candidates_without_provider_survive_merge():
     ]
     merged = db.merge_candidates(old, [{"title": "new lens"}], "serpapi")
     assert [(c["title"], c["provider"]) for c in merged] == [("new lens", "serpapi"), ("넨도로이드 치노", "gemini")]
+
+
+# ---------------------------------------------------------------- 내보내기
+
+
+def test_csv_export_keeps_spreadsheets_from_running_formulas(client, scene):
+    item_id = scene["items"][0]["id"]
+    fields = {
+        "character_name": "=1+1", "series_name": "@SUM(A1)", "product_title": "-무제-", "genre": "애니=게임",
+        "purchase_price": 72000, "shelf_location": 2, "status_state": "confirmed",
+    }
+    assert client.patch(f"/api/items/{item_id}", json=fields).status_code == 200
+    text = client.get("/api/export/csv").content.decode("utf-8-sig")
+    [row] = csv.DictReader(io.StringIO(text))
+    # v2의 가져오기(io.ts의 unguard)가 떼어 내는 것과 같은 모양이어야 한다
+    assert (row["유형"], row["관련 작품"], row["제품명"]) == ("'=1+1", "'@SUM(A1)", "'-무제-")
+    assert row["장르"] == "애니=게임"
+    assert (float(row["산 가격"]), float(row["위치"])) == (72000, 2)

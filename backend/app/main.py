@@ -51,7 +51,7 @@ from .schemas import (
     SettingsStatusOut,
 )
 from .services import printed, vision
-from .services.notion_export import NotionError, export_items_to_notion
+from .services.notion_export import InvalidDatabaseIdError, NotionError, export_items_to_notion
 from .services.search import (
     ProviderNotConfiguredError,
     SearchProvider,
@@ -259,32 +259,32 @@ def identify_only(
         try:
             built[name] = build_provider(name, get_env_settings())
         except ProviderNotConfiguredError as exc:
-            if provider != "both":
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
             errors[name] = str(exc)
+    # 부를 수 있는 곳이 하나도 없으면 외부 서비스의 실패(502)가 아니라 설정 문제다
+    if not built:
+        raise HTTPException(status_code=400, detail=" / ".join(errors.values()))
 
-    if built:
-        tmp = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
-        tmp_path = Path(tmp.name)
-        try:
-            image.save(tmp, format="JPEG", quality=95)
-            tmp.close()
+    tmp = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+    tmp_path = Path(tmp.name)
+    try:
+        image.save(tmp, format="JPEG", quality=95)
+        tmp.close()
 
-            def _run(name: str) -> tuple[str, list[dict] | None, str | None]:
-                try:
-                    return name, built[name].search(tmp_path, top_k=top_k), None
-                except Exception as exc:
-                    return name, None, str(exc)
+        def _run(name: str) -> tuple[str, list[dict] | None, str | None]:
+            try:
+                return name, built[name].search(tmp_path, top_k=top_k), None
+            except Exception as exc:
+                return name, None, str(exc)
 
-            with ThreadPoolExecutor(max_workers=len(built)) as pool:
-                for name, found, err in pool.map(_run, list(built)):
-                    if found is None:
-                        errors[name] = err or "알 수 없는 오류"
-                    else:
-                        candidates.extend({**c, "provider": name} for c in found)
-        finally:
-            tmp.close()
-            tmp_path.unlink(missing_ok=True)
+        with ThreadPoolExecutor(max_workers=len(built)) as pool:
+            for name, found, err in pool.map(_run, list(built)):
+                if found is None:
+                    errors[name] = err or "알 수 없는 오류"
+                else:
+                    candidates.extend({**c, "provider": name} for c in found)
+    finally:
+        tmp.close()
+        tmp_path.unlink(missing_ok=True)
 
     if errors and len(errors) == len(names):
         raise HTTPException(
@@ -558,6 +558,12 @@ def export_json(status_state: str | None = "confirmed") -> Response:
     )
 
 
+def _csv_text(value: str | None) -> str:
+    """엑셀이 수식으로 실행하지 않도록 막는다. v2의 가져오기(io.ts의 unguard)가 같은 규칙으로 되돌린다."""
+    text = value or ""
+    return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+
 @app.get("/api/export/csv")
 def export_csv(status_state: str | None = "confirmed") -> Response:
     items = db.list_items(status_state=status_state)
@@ -583,19 +589,19 @@ def export_csv(status_state: str | None = "confirmed") -> Response:
     for it in items:
         writer.writerow(
             [
-                it["character_name"],
-                it["major_category"],
-                it["item_type"],
-                it["genre"],
-                it["series_name"],
-                it["collection_status"],
-                it["selection_flag"],
-                it["purchase_year"],
+                _csv_text(it["character_name"]),
+                _csv_text(it["major_category"]),
+                _csv_text(it["item_type"]),
+                _csv_text(it["genre"]),
+                _csv_text(it["series_name"]),
+                _csv_text(it["collection_status"]),
+                _csv_text(it["selection_flag"]),
+                _csv_text(it["purchase_year"]),
                 it["purchase_price"] if it["purchase_price"] is not None else "",
                 it["shelf_location"] if it["shelf_location"] is not None else "",
-                it["product_title"],
-                it["reference_url"],
-                it["thumbnail_url"],
+                _csv_text(it["product_title"]),
+                _csv_text(it["reference_url"]),
+                _csv_text(it["thumbnail_url"]),
             ]
         )
     # UTF-8 BOM for clean Excel opening on Windows
@@ -635,6 +641,8 @@ def export_notion(payload: NotionExportRequest) -> NotionExportResult:
 
     try:
         result = export_items_to_notion(token, database_id, to_export, payload.include_similar)
+    except InvalidDatabaseIdError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NotionError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     for exp in result["exported"]:

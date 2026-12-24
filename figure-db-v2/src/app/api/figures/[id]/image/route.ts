@@ -28,6 +28,6 @@ export const POST = route<C>(async (req, { params }) => {
 export const DELETE = route<C>(async (_req, { params }) => {
   const { id } = await params;
   const db = await getDb();
-  await db.update(figures).set({ image: null, imageW: null, imageH: null }).where(eq(figures.id, id));
+  await db.update(figures).set({ image: null, imageW: null, imageH: null, updatedAt: new Date().toISOString() }).where(eq(figures.id, id));
   return json((await listFigures(db, [id]))[0] ?? null);
 });

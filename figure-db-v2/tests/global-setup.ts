@@ -10,5 +10,6 @@ export default function setup() {
   // 공백과 한글이 든 경로에서도 열려야 한다
   const root = fs.mkdtempSync(path.join(os.tmpdir(), '피규어 db '));
   process.env.FIGURE_DB_TEST_ROOT = root;
-  return () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  // rmSync는 윈도우에서 잠긴 파일을 만나면 maxRetries를 줘도 바로 실패한다. 비동기 rm은 기다렸다가 다시 지운다
+  return () => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

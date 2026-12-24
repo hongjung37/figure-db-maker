@@ -16,10 +16,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 ENV_PATH = Path(os.getenv("FIGURE_DB_ENV_FILE") or BASE_DIR / ".env")
+# .env를 싣고 나면 어느 쪽에서 온 값인지 알 수 없으므로, 셸에서 받은 값을 먼저 적어 둔다
+_SHELL_ENV = dict(os.environ)
 load_dotenv(ENV_PATH)
 
 DATA_DIR = Path(os.getenv("FIGURE_DB_DATA") or BASE_DIR / "data").resolve()
@@ -55,12 +57,19 @@ def max_upload_bytes() -> int:
 
 
 def get_env_settings() -> dict[str, str]:
-    """Read current keys dynamically (re-loading .env if updated)."""
-    load_dotenv(ENV_PATH, override=True)
+    """지금 .env에 적힌 키를 읽는다. 셸에서 준 값이 있으면 그쪽을 쓴다.
+
+    서버를 다시 켜지 않아도 고친 키가 반영된다. 여러 스레드가 함께 부르므로 os.environ은 바꾸지 않는다.
+    """
+    file_env = dotenv_values(ENV_PATH)
+
+    def read(name: str) -> str:
+        return (_SHELL_ENV.get(name) or "").strip() or (file_env.get(name) or "").strip()
+
     return {
-        "gemini_api_key": os.getenv("GEMINI_API_KEY", "").strip(),
-        "gemini_model": os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL,
-        "serpapi_api_key": os.getenv("SERPAPI_API_KEY", "").strip(),
-        "notion_token": os.getenv("NOTION_TOKEN", "").strip(),
-        "notion_database_id": os.getenv("NOTION_DATABASE_ID", "").strip(),
+        "gemini_api_key": read("GEMINI_API_KEY"),
+        "gemini_model": read("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL,
+        "serpapi_api_key": read("SERPAPI_API_KEY"),
+        "notion_token": read("NOTION_TOKEN"),
+        "notion_database_id": read("NOTION_DATABASE_ID"),
     }

@@ -33,6 +33,15 @@ export function resizeRect(r: Rect, h: Handle, dx: number, dy: number, W: number
   return { x, y, w: x1 - x, h: y1 - y };
 }
 
+/** 박스를 덮는 정수 칸을 사진 안에서만 고른다. 사진 밖에 있는 박스면 null (손으로 고친 백업에서 올 수 있다) */
+export function cropArea(r: Rect, W: number, H: number): { left: number; top: number; width: number; height: number } | null {
+  const left = Math.max(0, Math.floor(r.x));
+  const top = Math.max(0, Math.floor(r.y));
+  const width = Math.min(W, Math.ceil(r.x + r.w)) - left;
+  const height = Math.min(H, Math.ceil(r.y + r.h)) - top;
+  return width > 0 && height > 0 ? { left, top, width, height } : null;
+}
+
 export function iou(a: Rect, b: Rect): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);

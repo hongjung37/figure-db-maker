@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
+import { cropArea } from '@/lib/geometry';
 import { pickIdentify } from '@/providers';
 import { dataDir, getDb } from '@/server/db';
 import { fail, json, route, type Ctx } from '@/server/http';
@@ -24,11 +25,10 @@ export const POST = route<Ctx<{ id: string }>>(async (_req, { params }) => {
   const file = mediaPath(dataDir(), row.scenes.image);
   const photo = file && (await fs.readFile(file).catch(() => null));
   if (!photo) return fail('사진 파일이 data 폴더에서 사라졌습니다. 다시 올려 주세요.', 410);
-  const left = Math.max(0, Math.floor(row.boxes.x));
-  const top = Math.max(0, Math.floor(row.boxes.y));
-  const width = Math.min(row.scenes.width - left, Math.ceil(row.boxes.w));
-  const height = Math.min(row.scenes.height - top, Math.ceil(row.boxes.h));
-  const crop = await sharp(photo).extract({ left, top, width, height }).resize({ width: 1400, height: 1400, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
+  const { width, height } = await sharp(photo).metadata();
+  const area = cropArea(row.boxes, width, height);
+  if (!area) return fail('박스가 사진 밖에 있습니다. 박스를 다시 그려 주세요.', 422);
+  const crop = await sharp(photo).extract(area).resize({ width: 1400, height: 1400, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
 
   const s = provider.check ? await provider.check() : { ok: true as const };
   if (!s.ok) return fail(`${s.reason}.`, 503);

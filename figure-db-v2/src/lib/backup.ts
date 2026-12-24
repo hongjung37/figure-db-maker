@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CATEGORIES, FINISHES, PAYMENT_KINDS, STATUSES, type Figure } from './domain';
 import { FIELDS } from './io';
-import { DEFAULT_SETTINGS, isRealDate, settingsInput, shareInput } from './validate';
+import { artKey, DEFAULT_SETTINGS, isRealDate, settingsInput, shareInput } from './validate';
 
 /**
  * 전체 백업(zip) 안의 backup.json 형식.
@@ -52,7 +52,7 @@ export const rows = {
     refUrl: text.refine((v) => v === '' || /^https?:\/\//i.test(v)),
     location: text,
     selection: text,
-    art: z.string().regex(/^[A-Za-z0-9-]{1,40}$/).nullable(),
+    art: artKey.nullable(),
     image: media.nullable(),
     imageW: int.nullable(),
     imageH: int.nullable(),

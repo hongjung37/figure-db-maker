@@ -20,7 +20,9 @@ export async function openDb(dir: string): Promise<Db> {
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
   // 상대 경로로 열면 윈도우 드라이브 문자나 한글 사용자명이 URL에 들어가지 않는다
   const rel = path.relative(process.cwd(), path.resolve(dir, 'figure-db.sqlite')).replace(/\\/g, '/');
-  const url = path.isAbsolute(rel) || /^[a-z]:/i.test(rel) ? `file:///${encodeURI(rel.replace(/^\/+/, ''))}` : `file:${encodeURI(rel)}`;
+  // encodeURI는 %만 바꾸고 #과 ?는 그대로 둔다. 폴더 이름에 있으면 거기서 경로가 끊긴다
+  const enc = (p: string) => encodeURI(p).replace(/[#?]/g, encodeURIComponent);
+  const url = path.isAbsolute(rel) || /^[a-z]:/i.test(rel) ? `file:///${enc(rel.replace(/^\/+/, ''))}` : `file:${enc(rel)}`;
   const client = createClient({ url, concurrency: 1, timeout: 5000 });
   await client.execute('PRAGMA journal_mode = WAL');
   await client.execute('PRAGMA foreign_keys = ON');

@@ -8,6 +8,8 @@ export const isRealDate = (s: string) => {
 };
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** 샘플 그림의 이름. 추가, 삭제 되돌리기, 백업이 같은 규칙을 써야 복원한 피규어도 지웠다가 되돌릴 수 있다 */
+export const artKey = z.string().regex(/^[A-Za-z0-9-]{1,40}$/);
 const str = (max: number) => z.string().trim().max(max, `${max}자까지 쓸 수 있습니다`);
 const date = z.string().refine(isRealDate, '없는 날짜입니다').nullable();
 const money = z.number('숫자를 입력하세요').int().min(0, '0원 이상이어야 합니다').max(1_000_000_000, '금액이 너무 큽니다').nullable();
@@ -51,7 +53,7 @@ export const paymentInput = z.object({
 });
 export const figureCreate = figurePatch.extend({
   name: figureFields.shape.name,
-  art: z.string().regex(/^[A-Za-z-]{1,40}$/).nullable().optional(),
+  art: artKey.nullable().optional(),
   payments: z.array(paymentInput).max(20).optional(),
   boxId: id.optional(),
 });
@@ -99,7 +101,7 @@ const bool = z.boolean();
 /** 삭제 되돌리기: DELETE가 돌려준 스냅샷을 그대로 받는다 */
 export const figureSnapshot = figureFields.extend({
   id,
-  art: z.string().regex(/^[A-Za-z-]{1,40}$/).nullable(),
+  art: artKey.nullable(),
   image: z.string().regex(/^(crops|figures)\/[\w-]{1,64}(\.cut)?\.webp$/).nullable(),
   imageW: z.number().int().nullable(),
   imageH: z.number().int().nullable(),

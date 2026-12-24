@@ -155,6 +155,27 @@ def test_rate_limit_is_retried_and_item_errors_are_readable(notion):
     assert "종류 is expected to be select." in errors[0]["error"]
 
 
+@pytest.mark.parametrize("bad", ["../users", f"{GOODS}/../../users", f"{GOODS}?x=1", GOODS + "\u0661", "a" * 31, "g" * 32])
+def test_database_id_cannot_change_the_request_path(notion, monkeypatch, bad):
+    called = []
+    monkeypatch.setattr(ne.requests, "request", lambda *a, **k: called.append(a))
+    with pytest.raises(ne.InvalidDatabaseIdError, match="32자리"):
+        ne.export_items_to_notion("secret", bad, [item("신쿠")])
+    assert called == []
+
+
+def test_database_id_accepts_the_hyphenated_form(notion):
+    dashed = "-".join((GOODS[:8], GOODS[8:12], GOODS[12:16], GOODS[16:20], GOODS[20:]))
+    assert len(ne.export_items_to_notion("secret", f" {dashed} ", [item("신쿠")])["exported"]) == 1
+
+
+def test_bookmark_needs_a_real_web_address(notion):
+    links = ["https://example.com/a", "http://example.com/b", "httpfoo", ""]
+    ne.export_items_to_notion("secret", GOODS, [item(f"새것{i}", reference_url=u) for i, u in enumerate(links)])
+    marks = [[b["bookmark"]["url"] for b in p.get("children", []) if b["type"] == "bookmark"] for p in notion.created]
+    assert marks == [[links[0]], [links[1]], [], []]
+
+
 def test_export_endpoint(client, scene, notion):
     a, b = (i["id"] for i in scene["items"])
     for item_id, name in ((a, "카푸 치노"), (b, "신쿠")):
@@ -170,3 +191,6 @@ def test_export_endpoint(client, scene, notion):
     notion.fail[f"/databases/{GOODS}"] = Reply(401, {})
     res = client.post("/api/export/notion", json=body)
     assert res.status_code == 502 and res.json()["detail"] == "Notion 토큰이 올바르지 않습니다."
+
+    res = client.post("/api/export/notion", json={**body, "database_id": "../users"})
+    assert res.status_code == 400 and "32자리" in res.json()["detail"]
