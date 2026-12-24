@@ -86,7 +86,7 @@ function Card({ owner, setOwner, keepOwner }: { owner: string; setOwner: (v: str
   if (!figures.length) return <Empty title="보여 줄 피규어가 없습니다">피규어를 추가하면 쇼케이스 카드를 만들 수 있습니다.</Empty>;
   return (
     <section>
-      <h1 className="text-[30px]">쇼케이스 카드</h1>
+      <h1 className="text-[28px] font-extrabold">쇼케이스 카드</h1>
       <p className="mt-1 text-ink2">진열장을 한 장으로 담아 커뮤니티나 메신저에 올릴 수 있습니다. 피규어 크기는 실제 비율입니다.</p>
       <div className="mt-6 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex justify-center rounded-ctl bg-sunk p-4 sm:p-8">
@@ -110,7 +110,7 @@ function Card({ owner, setOwner, keepOwner }: { owner: string; setOwner: (v: str
             <ul className="grid max-h-60 grid-cols-5 gap-1 overflow-y-auto rounded-ctl border border-line p-1.5">
               {figures.filter((f) => f.status !== 'sold').map((f) => {
                 const on = picked.has(f.id);
-                return <li key={f.id}><button type="button" aria-pressed={on} aria-label={f.name} title={f.name} onClick={() => setPicked((s) => { const n = new Set(s); if (on) n.delete(f.id); else n.add(f.id); return n; })} className={clsx('w-full rounded-[3px] p-1', on ? 'bg-glasssoft outline-2 -outline-offset-2 outline-glassmark' : 'opacity-60 hover:opacity-100')}><FigureArt figure={f} shadow={false} className="h-14 w-full" /><span className="block truncate text-[11.5px]">{displayName(f)}</span></button></li>;
+                return <li key={f.id}><button type="button" aria-pressed={on} aria-label={f.name} title={f.name} onClick={() => setPicked((s) => { const n = new Set(s); if (on) n.delete(f.id); else n.add(f.id); return n; })} className={clsx('w-full rounded-[3px] p-1', on ? 'bg-marksoft outline-2 -outline-offset-2 outline-mark' : 'opacity-60 hover:opacity-100')}><FigureArt figure={f} shadow={false} className="h-14 w-full" /><span className="block truncate text-[11.5px]">{displayName(f)}</span></button></li>;
               })}
             </ul>
           )}
@@ -159,7 +159,7 @@ function Links({ owner }: { owner: string }) {
   };
   return (
     <section className="border-t border-line pt-10">
-      <h2 className="text-[24px]">읽기 전용 페이지</h2>
+      <h2 className="text-[20px]">읽기 전용 페이지</h2>
       <p className="mt-1 max-w-[68ch] text-ink2">고칠 수 없는 구경용 화면을 만듭니다. 구매처, 메모, 결제 내역은 어떤 경우에도 나가지 않습니다. 이 서버가 켜져 있고 접속할 수 있는 사람에게만 열리므로, 기본 설정에서는 이 컴퓨터에서만 보입니다.</p>
       <div className="mt-6 grid gap-x-12 gap-y-8 lg:grid-cols-[380px_minmax(0,1fr)]">
         <div className="space-y-4">

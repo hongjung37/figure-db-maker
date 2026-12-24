@@ -1,18 +1,19 @@
 'use client';
 import { clsx } from 'clsx';
-import { ArrowDownUp, LayoutGrid, Plus, Ruler, Search, SlidersHorizontal, Table2, X } from 'lucide-react';
+import { ArrowDownUp, LayoutGrid, ListMusic, Plus, Ruler, Search, SlidersHorizontal, Table2, X } from 'lucide-react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useFigures, useIgnoredPairs, useSettings } from '@/client/data';
+import { useFigures, useIgnoredPairs, useSettings, useTones } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
+import { picturesFirst } from '@/lib/cover';
 import { CATEGORY_LABEL, dateLabel, STATUS_LABEL, STATUSES, won, type Category, type Status } from '@/lib/domain';
 import { findDuplicates, pairKey, type DupGroup } from '@/lib/duplicates';
 import { FACETS, filterFigures, parseQuery, sortFigures, stringifyQuery, type Facet, type Query, type SortKey } from '@/lib/query';
 import type { FigureView } from '@/lib/domain';
-import { FigureArt } from '../FigureArt';
+import { Cover } from '../Cover';
 import { Button, Empty, IconButton, Segmented, StatusBadge } from '../ui';
-import { Gallery } from './Gallery';
+import { Covers, Lineup, Setlist } from './Gallery';
 import { FigureTable } from './FigureTable';
 
 const FACET_LABEL: Record<Facet, string> = { series: '작품', manufacturer: '제조사', category: '분류', scale: '스케일', shop: '구매처' };
@@ -47,8 +48,9 @@ export function Collection() {
   const path = usePathname();
   const figures = useFigures();
   const { ignoredPairs } = useSettings();
-  const { openNew } = useUi();
-  const [view, setView] = usePref<'gallery' | 'table'>('view', 'gallery');
+  const { openNew, picked, pick } = useUi();
+  const tone = useTones();
+  const [view, setView] = usePref<'gallery' | 'list' | 'table'>('view', 'gallery');
   const [size, setSize] = usePref<'even' | 'real'>('gallery-size', 'even');
   const [showFacets, setShowFacets] = useState(false);
   const [limit, setLimit] = useState(PAGE);
@@ -106,32 +108,36 @@ export function Collection() {
   }, [limit, list.length]);
 
   if (!figures.length)
-    return <Empty title="아직 피규어가 없습니다" action={<Button variant="solid" icon={Plus} onClick={() => openNew()}>첫 피규어 추가</Button>}>추가한 피규어가 이 선반에 하나씩 놓입니다.</Empty>;
+    return <Empty title="아직 피규어가 없습니다" action={<Button variant="solid" icon={Plus} onClick={() => openNew()}>첫 피규어 추가</Button>}>추가한 피규어가 여기에 재킷으로 한 장씩 꽂힙니다.</Empty>;
 
+  const shown = list.slice(0, limit);
+  const open = (id: string) => pick(id, list.map((f) => f.id));
+  // 작품 하나만 보고 있으면 그 작품의 앨범처럼 머리글을 단다
+  const album = query.facets.series && query.facets.series !== '-' ? figures.filter((f) => f.series === query.facets.series) : [];
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <h1 className="text-[30px]">컬렉션</h1>
-        <div role="group" aria-label="상태로 거르기" className="flex flex-wrap gap-x-1">
+      {album.length > 0 && !query.dup ? <AlbumHead items={album} tone={tone(album[0].series)} /> : <h1 className="text-[32px] font-extrabold">컬렉션</h1>}
+      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div role="group" aria-label="상태로 거르기" className="-ml-3 mr-auto flex flex-wrap gap-x-1">
           {STATUSES.map((s) => {
             const on = query.status.includes(s);
             return (
-              <button key={s} type="button" aria-pressed={on} onClick={() => setQuery({ status: on ? query.status.filter((x) => x !== s) : [...query.status, s] })} className={clsx('min-h-9 rounded-ctl px-3 text-[14.5px] font-semibold transition-colors', on ? 'bg-glasssoft text-glass' : 'text-ink2 hover:bg-sunk')}>
+              <button key={s} type="button" aria-pressed={on} onClick={() => setQuery({ status: on ? query.status.filter((x) => x !== s) : [...query.status, s] })} className={clsx('min-h-9 rounded-ctl px-3 text-[14.5px] font-semibold transition-colors', on ? 'bg-marksoft text-accent' : 'text-ink2 hover:bg-sunk')}>
                 {STATUS_LABEL[s]} <span className="num font-normal">{counts[s]}</span>
               </button>
             );
           })}
         </div>
-        <Segmented label="보기 방식" value={view} onChange={setView} options={[{ value: 'gallery', label: '갤러리', icon: LayoutGrid }, { value: 'table', label: '표', icon: Table2 }]} />
+        <Segmented label="보기 방식" value={view} onChange={setView} options={[{ value: 'gallery', label: '재킷', icon: LayoutGrid }, { value: 'list', label: '목록', icon: ListMusic }, { value: 'table', label: '표', icon: Table2 }]} />
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-[320px]">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink3" aria-hidden />
           <input type="search" aria-label="컬렉션에서 찾기" className="field pl-9! [&::-webkit-search-cancel-button]:hidden" placeholder="이름, 작품, 메모, 초성" value={text} onChange={(e) => { typed.current = e.target.value; setText(e.target.value); setQuery({ q: e.target.value }); }} />
           {text && <IconButton label="검색어 지우기" icon={X} className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => { typed.current = ''; setText(''); setQuery({ q: '' }); }} />}
         </div>
-        <Button icon={SlidersHorizontal} aria-expanded={showFacets} onClick={() => setShowFacets(!showFacets)}>거르기{activeFacets.length > 0 && <span className="num grid size-5 place-items-center rounded-full bg-glassmark text-[12px] text-white">{activeFacets.length}</span>}</Button>
+        <Button icon={SlidersHorizontal} aria-expanded={showFacets} onClick={() => setShowFacets(!showFacets)}>거르기{activeFacets.length > 0 && <span className="num grid size-5 place-items-center rounded-full bg-mark text-[12px] text-btnink">{activeFacets.length}</span>}</Button>
         <label className="flex items-center">
           <span className="sr-only">정렬</span>
           <ArrowDownUp size={16} className="pointer-events-none -mr-7 ml-2.5 text-ink3" aria-hidden />
@@ -140,17 +146,18 @@ export function Collection() {
             {!SORT_OPTIONS.some((o) => o.v === sortV) && <option value="custom">직접 정한 순서</option>}
           </select>
         </label>
-        {view === 'gallery' && <Button icon={Ruler} aria-pressed={size === 'real'} className={size === 'real' ? 'border-glassmark! bg-glasssoft! text-glass' : ''} onClick={() => setSize(size === 'real' ? 'even' : 'real')}>실제 키 비율</Button>}
+        {view === 'gallery' && <Button icon={Ruler} aria-pressed={size === 'real'} className={size === 'real' ? 'border-mark! bg-marksoft! text-accent' : ''} onClick={() => setSize(size === 'real' ? 'even' : 'real')}>실제 키 비율</Button>}
         {filtered && <Button variant="ghost" onClick={clear}>모두 지우기</Button>}
         <p className="num ml-auto text-[14px] text-ink2" aria-live="polite">{list.length}개, 구매가 합 {won(list.reduce((n, f) => n + (f.price ?? 0), 0))}</p>
       </div>
 
-      {(showFacets || activeFacets.length > 0) && (
+      {/* 작품만 골랐을 때는 머리글이 그 조건을 보여 준다 */}
+      {(showFacets || activeFacets.some((k) => k !== 'series' || !album.length)) && (
         <div className="mt-3 grid grid-cols-2 gap-3 border-y border-line py-4 sm:grid-cols-3 lg:grid-cols-5">
           {FACETS.map((k) => (
             <label key={k} className="text-[13px] font-semibold text-ink2">
               {FACET_LABEL[k]}
-              <select className={clsx('field mt-1 font-normal text-ink', query.facets[k] && 'border-glassmark!')} value={query.facets[k] ?? ''} onChange={(e) => setQuery({ facets: { ...query.facets, [k]: e.target.value || undefined } })}>
+              <select className={clsx('field mt-1 font-normal text-ink', query.facets[k] && 'border-mark!')} value={query.facets[k] ?? ''} onChange={(e) => setQuery({ facets: { ...query.facets, [k]: e.target.value || undefined } })}>
                 <option value="">전체</option>
                 {options[k].map(([v, n]) => <option key={v} value={v || '-'}>{facetName(k, v)} ({n})</option>)}
               </select>
@@ -162,13 +169,15 @@ export function Collection() {
       {query.dup ? <DupReview groups={groups} onLeave={() => setQuery({ dup: false })} /> : groups.length > 0 && !filtered && <DupHint n={groups.length} onOpen={() => setQuery({ dup: true })} />}
 
       {!query.dup && (
-        <div className="mt-7">
+        <div className="mt-6">
           {list.length === 0 ? (
             <Empty title="조건에 맞는 피규어가 없습니다" action={<><Button onClick={clear}>조건 모두 지우기</Button>{text && <Button variant="solid" icon={Plus} onClick={() => openNew({ values: { name: text } })}>{`"${text}" 추가`}</Button>}</>} />
           ) : view === 'gallery' ? (
-            <Gallery list={list.slice(0, limit)} real={size === 'real'} dupIds={dupIds} />
+            size === 'real' ? <Lineup list={shown} picked={picked?.id} onOpen={open} /> : <Covers list={shown} tone={tone} dupIds={dupIds} picked={picked?.id} onOpen={open} />
+          ) : view === 'list' ? (
+            <Setlist list={shown} tone={tone} dupIds={dupIds} picked={picked?.id} onOpen={open} grouped={query.sort[0]?.key === 'series'} />
           ) : (
-            <FigureTable list={list.slice(0, limit)} all={list} sorts={query.sort} onSort={(sort) => setQuery({ sort })} options={options} />
+            <FigureTable list={shown} all={list} sorts={query.sort} onSort={(sort) => setQuery({ sort })} options={options} />
           )}
           {limit < list.length && <div ref={more} className="py-8 text-center text-ink2">더 불러오는 중</div>}
         </div>
@@ -185,8 +194,29 @@ const DupHint = ({ n, onOpen }: { n: number; onOpen: () => void }) => (
   </p>
 );
 
+/** 작품 한 편의 머리글. 가진 것의 재킷을 겹쳐 세운다 */
+function AlbumHead({ items, tone }: { items: FigureView[]; tone: number }) {
+  const mine = items.filter((f) => f.status === 'owned');
+  const days = mine.flatMap((f) => f.purchaseDate ?? []).sort();
+  const span = days.length ? [...new Set([days[0], days.at(-1)!].map((d) => `${Number(d.slice(0, 4))}년 ${Number(d.slice(5, 7))}월`))].join('부터 ') : '';
+  const shown = picturesFirst([...mine, ...items.filter((f) => f.status !== 'owned')]).slice(0, 5);
+  return (
+    <header className="flex flex-wrap items-end gap-x-9 gap-y-5">
+      <div className="flex pr-2">
+        {shown.map((f, i) => <span key={f.id} className={clsx('relative block w-[clamp(120px,15vw,210px)] shrink-0', i > 0 && '-ml-[clamp(84px,10.5vw,147px)]')} style={{ zIndex: 9 - i }}><Cover figure={f} tone={tone} behind={i > 0} className={i > 0 ? 'brightness-90' : ''} /></span>)}
+      </div>
+      <div className="min-w-0 flex-1 basis-[260px]">
+        <p className="text-[13.5px] text-ink2">작품</p>
+        <h1 className="mt-0.5 text-[clamp(28px,3.4vw,52px)] font-extrabold leading-[1.1]">{items[0].series}</h1>
+        <p className="num mt-2 text-[14.5px] text-ink2">보유 {mine.length}개{mine.some((f) => f.price != null) && `, 구매가 합 ${won(mine.reduce((n, f) => n + (f.price ?? 0), 0))}`}{span && `, ${span}${span.includes('부터') ? '까지' : ''} 들임`}</p>
+      </div>
+    </header>
+  );
+}
+
 function DupReview({ groups, onLeave }: { groups: DupGroup<FigureView>[]; onLeave: () => void }) {
-  const { openFigure } = useUi();
+  const { pick } = useUi();
+  const tone = useTones();
   const ignored = useIgnoredPairs();
   const ignore = async (g: DupGroup<FigureView>) => {
     const added = await ignored.add(g.items.flatMap((a, i) => g.items.slice(i + 1).map((b) => pairKey(a.id, b.id))));
@@ -208,10 +238,10 @@ function DupReview({ groups, onLeave }: { groups: DupGroup<FigureView>[]; onLeav
             </div>
             <div className="flex flex-wrap gap-x-10 gap-y-4">
               {g.items.map((f) => (
-                <button key={f.id} type="button" onClick={() => openFigure(f.id)} className="flex items-end gap-4 rounded-ctl p-2 text-left hover:bg-sunk">
-                  <FigureArt figure={f} className="h-28 w-20" />
+                <button key={f.id} type="button" onClick={() => pick(f.id, g.items.map((x) => x.id))} className="flex items-center gap-4 rounded-ctl p-2 text-left hover:bg-sunk">
+                  <span className="w-28 shrink-0"><Cover figure={f} tone={tone(f.series)} title={false} /></span>
                   <span className="space-y-0.5 text-[14px]">
-                    <span className="block font-display text-[17px] font-semibold">{f.name}</span>
+                    <span className="block text-[17px] font-bold tracking-[-0.02em]">{f.name}</span>
                     <StatusBadge status={f.status} />
                     <span className="num block text-ink2">{won(f.price)}, {dateLabel(f.purchaseDate)}</span>
                     <span className="block text-ink2">{f.shop || '구매처 미입력'}, {f.hasBox == null ? '박스 모름' : f.hasBox ? '박스 있음' : '박스 없음'}</span>

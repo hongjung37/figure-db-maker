@@ -87,7 +87,7 @@ export function BackupPanel() {
       <section>
         <h2 className="text-[21px]">복원</h2>
         <p className="mt-1 text-ink2">무엇이 바뀌는지 먼저 보여 드립니다. 확인하기 전에는 아무것도 바뀌지 않습니다.</p>
-        <button type="button" disabled={!!busy} onClick={() => input.current?.click()} onDragOver={(e) => (e.preventDefault(), setOver(true))} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f && !busy) void inspect(f); }} className={clsx('mt-4 flex w-full flex-col items-center gap-2 rounded-ctl border-2 border-dashed px-6 py-10 transition-colors', over ? 'border-glassmark bg-glasssoft' : 'border-line2 enabled:hover:border-ink3 enabled:hover:bg-panel')}>
+        <button type="button" disabled={!!busy} onClick={() => input.current?.click()} onDragOver={(e) => (e.preventDefault(), setOver(true))} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f && !busy) void inspect(f); }} className={clsx('mt-4 flex w-full flex-col items-center gap-2 rounded-ctl border-2 border-dashed px-6 py-10 transition-colors', over ? 'border-mark bg-marksoft' : 'border-line2 enabled:hover:border-ink3 enabled:hover:bg-raise')}>
           <FileArchive size={30} strokeWidth={1.6} className="text-ink3" aria-hidden />
           <span className="text-[17px] font-semibold">{busy ? '백업을 끝까지 읽어 확인하는 중' : '백업 zip 고르기'}</span>
           <span className="text-[14px] text-ink2">{busy ? '사진이 많으면 조금 걸립니다' : '여기로 끌어다 놓아도 됩니다'}</span>
@@ -158,7 +158,7 @@ function Group({ g }: { g: GroupDiff }) {
       {!same && (
         <div className="mt-1.5 space-y-1">
           <Names title="사라짐" tone="text-red" list={g.removed} unit={unit} />
-          <Names title="생김" tone="text-glass" list={g.added} unit={unit} />
+          <Names title="생김" tone="text-accent" list={g.added} unit={unit} />
           <Names title="바뀜" tone="text-amber" list={g.changed.map((c) => `${c.name} (${c.what.join(', ')})`)} unit={unit} />
         </div>
       )}

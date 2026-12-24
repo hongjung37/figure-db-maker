@@ -239,13 +239,13 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
     // 넓은 화면에서는 위에서 본 모습을 오른쪽 위로 옮겨, 진열장을 화면 높이만큼 키우고도 둘을 함께 본다
     <div className="mt-5 grid gap-6 lg:grid-cols-[230px_minmax(0,1fr)_300px] lg:grid-rows-[auto_1fr] lg:gap-y-0 wide:grid-cols-[clamp(340px,16vw,520px)_minmax(0,1fr)_clamp(560px,25vw,920px)] wide:gap-x-10">
       {/* 꺼내 놓을 피규어 */}
-      <aside aria-label="미배치 피규어" className={clsx('order-2 rounded-ctl transition-colors lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1', overTray && 'bg-glasssoft outline-2 outline-dashed outline-glassmark')}>
+      <aside aria-label="미배치 피규어" className={clsx('order-2 rounded-ctl transition-colors lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1', overTray && 'bg-marksoft outline-2 outline-dashed outline-mark')}>
         <h2 className="flex items-center gap-2 text-[17px]"><Inbox size={17} className="text-ink3" aria-hidden />놓을 피규어 <span className="num font-sans text-[14px] font-normal text-ink2">{free.length}</span></h2>
         <div className="relative mt-2">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink3" aria-hidden />
           <input aria-label="놓을 피규어 찾기" className="field pl-9!" placeholder="찾기" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        {overTray ? <p className="py-8 text-center font-semibold text-glass">여기에 놓으면 선반에서 내립니다</p> : (
+        {overTray ? <p className="py-8 text-center font-semibold text-accent">여기에 놓으면 선반에서 내립니다</p> : (
           <ul className="mt-2 grid max-h-[62dvh] grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-4 lg:grid-cols-2 wide:max-h-[calc(100dvh-240px)] wide:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">
             {tray.map((f) => {
               const s = dims.get(f.id)!;
@@ -270,7 +270,7 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
           <IconButton label="되돌리기 (Ctrl+Z)" icon={Undo2} disabled={!hist.canUndo} onClick={hist.undo} />
           <IconButton label="다시 하기 (Ctrl+Shift+Z)" icon={Redo2} disabled={!hist.canRedo} onClick={hist.redo} />
           <span className="num ml-2 text-[14px] text-ink2">{cabinet.width}×{cabinet.depth}cm, {cabinet.tiers.length}층</span>
-          {errors.length ? <span className="ml-3 flex items-center gap-1.5 text-[14px] font-semibold text-red"><TriangleAlert size={15} aria-hidden />{errors.length}개가 맞지 않습니다</span> : list.length > 0 && <span className="ml-3 flex items-center gap-1.5 text-[14px] font-semibold text-glass"><Check size={15} aria-hidden />모두 잘 들어갑니다</span>}
+          {errors.length ? <span className="ml-3 flex items-center gap-1.5 text-[14px] font-semibold text-red"><TriangleAlert size={15} aria-hidden />{errors.length}개가 맞지 않습니다</span> : list.length > 0 && <span className="ml-3 flex items-center gap-1.5 text-[14px] font-semibold text-accent"><Check size={15} aria-hidden />모두 잘 들어갑니다</span>}
           <span role="status" className="ml-auto text-[13.5px] text-ink2">{state === 'saved' ? '저장됨' : state === 'saving' ? '저장 중' : <button type="button" className="font-semibold text-red underline" onClick={() => void flush().catch(saveFailed)}>저장 실패, 다시 시도</button>}</span>
         </div>
         <div ref={wrap} className="mx-auto [--fit:740px] lg:pb-6 wide:[--fit:max(740px,calc(100dvh-250px))]" style={{ maxWidth: `min(100%, calc(var(--fit) * ${size.w / size.h}))` }}>
@@ -291,9 +291,9 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
             tierProps={(tid) => ({
               overlay: (
                 <>
-                  <button type="button" tabIndex={-1} aria-hidden onClick={() => { setTierId(tid); setSelected(null); }} className={clsx('absolute inset-0 transition-shadow', tid === tierId && 'shadow-[inset_0_0_0_2px_var(--glass-mark)]')} />
+                  <button type="button" tabIndex={-1} aria-hidden onClick={() => { setTierId(tid); setSelected(null); }} className={clsx('absolute inset-0 transition-shadow', tid === tierId && 'shadow-[inset_0_0_0_2px_var(--mark)]')} />
                   {ghost?.tierId === tid && g && (
-                    <span className={clsx('pointer-events-none absolute bottom-0 z-40 border-2 border-dashed', ghostBad?.length ? 'border-[#d8413e] bg-[#d8413e]/20' : 'border-glassmark bg-glassmark/15')} style={{ left: `${(ghost.x / cabinet.width) * 100}%`, width: `${(g.w / cabinet.width) * 100}%`, height: `${(g.h / cabinet.tiers.find((t) => t.id === tid)!.height) * 100}%` }}>
+                    <span className={clsx('pointer-events-none absolute bottom-0 z-40 border-2 border-dashed', ghostBad?.length ? 'border-[#d8413e] bg-[#d8413e]/20' : 'border-mark bg-mark/15')} style={{ left: `${(ghost.x / cabinet.width) * 100}%`, width: `${(g.w / cabinet.width) * 100}%`, height: `${(g.h / cabinet.tiers.find((t) => t.id === tid)!.height) * 100}%` }}>
                       {!!ghostBad?.length && <b className="absolute left-1/2 top-1 -translate-x-1/2 whitespace-nowrap rounded-[3px] bg-[#b92f2d] px-1.5 py-0.5 text-[12px] text-white">{ghostBad[0].text}</b>}
                     </span>
                   )}
@@ -332,9 +332,9 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
           <ul className="mt-3 space-y-1">
             {eff.tiers.map((t, i) => (
               <li key={t.tierId}>
-                <button type="button" aria-pressed={t.tierId === tierId} onClick={() => setTierId(t.tierId)} className={clsx('w-full rounded-ctl px-2 py-1.5 text-left', t.tierId === tierId ? 'bg-panel' : 'hover:bg-sunk')}>
+                <button type="button" aria-pressed={t.tierId === tierId} onClick={() => setTierId(t.tierId)} className={clsx('w-full rounded-ctl px-2 py-1.5 text-left', t.tierId === tierId ? 'bg-sunk' : 'hover:bg-sunk')}>
                   <span className="num flex justify-between text-[14px]"><span className="font-semibold">{i + 1}층 <span className="font-normal text-ink2">{t.count}개</span></span><span>{Math.round(t.floor * 100)}%</span></span>
-                  <span className="mt-1 block h-[7px] rounded-[2px] bg-line"><span className="block h-full rounded-r-[3px] bg-glassmark transition-[width]" style={{ width: `${t.floor * 100}%` }} /></span>
+                  <span className="mt-1 block h-[5px] bg-line"><span className="block h-full bg-mark transition-[width]" style={{ width: `${t.floor * 100}%` }} /></span>
                   <span className="num mt-1 block text-[12.5px] text-ink2">가장 넓은 빈자리 {Math.round(t.gap * 10) / 10}cm{t.count > 0 && (t.headroom >= 0 ? `, 위 여유 ${Math.round(t.headroom * 10) / 10}cm` : `, 높이 ${Math.round(-t.headroom * 10) / 10}cm 모자람`)}</span>
                 </button>
               </li>

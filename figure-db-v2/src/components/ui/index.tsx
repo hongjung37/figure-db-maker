@@ -1,6 +1,6 @@
 'use client';
 import { clsx } from 'clsx';
-import { Bookmark, Check, Clock, PackageCheck, Star, Tag, X, type LucideIcon } from 'lucide-react';
+import { Bookmark, Check, ChevronLeft, ChevronRight, Clock, PackageCheck, Star, Tag, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { STATUS_LABEL, type Status } from '@/lib/domain';
 
@@ -14,9 +14,9 @@ export function Button({ variant = 'line', size = 'md', icon: Icon, className, c
         'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ctl font-semibold transition-colors disabled:opacity-45',
         size === 'sm' ? 'min-h-8 px-2.5 text-[13px]' : 'min-h-[38px] px-3.5 text-[14px]',
         variant === 'solid' && 'bg-btn text-btnink enabled:hover:opacity-88',
-        variant === 'line' && 'border border-line2 bg-panel enabled:hover:border-ink3 enabled:hover:bg-wall',
+        variant === 'line' && 'border border-line2 bg-raise enabled:hover:border-ink3 enabled:hover:bg-sunk',
         variant === 'ghost' && 'text-ink2 enabled:hover:bg-sunk enabled:hover:text-ink',
-        variant === 'danger' && 'border border-red/50 bg-panel text-red enabled:hover:bg-redsoft',
+        variant === 'danger' && 'border border-red/50 bg-raise text-red enabled:hover:bg-redsoft',
         className,
       )}
       {...p}
@@ -30,9 +30,20 @@ export function Button({ variant = 'line', size = 'md', icon: Icon, className, c
 /** 아이콘만 있는 버튼. label은 화면 낭독과 말풍선에 함께 쓴다. */
 export function IconButton({ label, icon: Icon, active, className, ...p }: { label: string; icon: LucideIcon; active?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button type="button" aria-label={label} title={label} aria-pressed={active} className={clsx('grid size-9 shrink-0 place-items-center rounded-ctl transition-colors disabled:opacity-35', active ? 'bg-glasssoft text-glass' : 'text-ink2 enabled:hover:bg-sunk enabled:hover:text-ink', className)} {...p}>
+    <button type="button" aria-label={label} title={label} aria-pressed={active} className={clsx('grid size-9 shrink-0 place-items-center rounded-ctl transition-colors disabled:opacity-35', active ? 'bg-marksoft text-accent' : 'text-ink2 enabled:hover:bg-sunk enabled:hover:text-ink', className)} {...p}>
       <Icon size={18} aria-hidden />
     </button>
+  );
+}
+
+/** 옆으로 넘기는 칸(`useSideways`)의 앞뒤 버튼. 다 보이면 그리지 않고, 휴대폰에서는 밀어서 넘긴다 */
+export function Turns({ of: s, name }: { of: { before: boolean; after: boolean; turn: (d: 1 | -1) => void }; name: string }) {
+  if (!s.before && !s.after) return null;
+  return (
+    <div className="-mr-2 hidden sm:flex">
+      <IconButton label={`앞의 ${name} 보기`} icon={ChevronLeft} disabled={!s.before} onClick={() => s.turn(-1)} />
+      <IconButton label={`뒤의 ${name} 보기`} icon={ChevronRight} disabled={!s.after} onClick={() => s.turn(1)} />
+    </div>
   );
 }
 
@@ -40,7 +51,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   return (
     <div role="group" aria-label={label} className="inline-flex shrink-0 rounded-ctl bg-sunk p-[3px]">
       {options.map((o) => (
-        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)} className={clsx('inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-[3px] px-3 text-[13.5px] font-semibold transition-colors', o.value === value ? 'bg-panel text-ink shadow-[0_1px_2px_rgb(var(--shade)/.18)]' : 'text-ink2 hover:text-ink')}>
+        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)} className={clsx('inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-[3px] px-3 text-[13.5px] font-semibold transition-colors', o.value === value ? 'bg-raise text-ink shadow-[0_1px_2px_rgb(var(--shade)/.18)] dark:bg-line2' : 'text-ink2 hover:text-ink')}>
           {o.icon && <o.icon size={15} aria-hidden />}
           {o.label}
         </button>
@@ -53,7 +64,7 @@ const STATUS_ICON: Record<Status, LucideIcon> = { owned: PackageCheck, preorder:
 export function StatusBadge({ status, className }: { status: Status; className?: string }) {
   const Icon = STATUS_ICON[status];
   return (
-    <span className={clsx('inline-flex items-center gap-1 whitespace-nowrap text-[12.5px] font-semibold', status === 'owned' && 'text-glass', status === 'preorder' && 'text-amber', status === 'wish' && 'text-ink2', status === 'sold' && 'text-ink3', className)}>
+    <span className={clsx('inline-flex items-center gap-1 whitespace-nowrap text-[12.5px] font-semibold', status === 'owned' && 'text-accent', status === 'preorder' && 'text-amber', status === 'wish' && 'text-ink2', status === 'sold' && 'text-ink3', className)}>
       <Icon size={13.5} aria-hidden />
       {STATUS_LABEL[status]}
     </span>
@@ -126,7 +137,7 @@ export function Modal({ open, onClose, title, children, kind = 'modal', width = 
       onPointerDown={(e) => (down.current = e.target === e.currentTarget)}
       onClick={(e) => e.target === e.currentTarget && down.current && onClose()}
       style={{ width: `min(${width}px, 100vw)` }}
-      className={clsx('bg-panel text-ink shadow-[0_18px_60px_rgb(var(--shade)/.35)] outline-none', kind === 'sheet' ? 'sheet m-0 ml-auto h-dvh max-h-none max-w-none' : 'modal m-auto max-h-[min(86dvh,860px)] max-w-[calc(100vw-24px)] rounded-lg', headless && 'mt-[12vh]')}
+      className={clsx('bg-raise text-ink shadow-[0_18px_60px_rgb(var(--shade)/.35)] outline-none', kind === 'sheet' ? 'sheet m-0 ml-auto h-dvh max-h-none max-w-none' : 'modal m-auto max-h-[min(86dvh,860px)] max-w-[calc(100vw-24px)] rounded-[6px]', headless && kind === 'modal' && 'mt-[12vh]')}
     >
       <div className={clsx('flex flex-col', kind === 'sheet' ? 'h-full' : 'max-h-[min(86dvh,860px)]')}>
         {!headless && (
@@ -145,7 +156,7 @@ export function Modal({ open, onClose, title, children, kind = 'modal', width = 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-      <h3 className="text-[20px]">{title}</h3>
+      <h3 className="text-[19px]">{title}</h3>
       {children && <p className="max-w-[46ch] text-ink2">{children}</p>}
       {action && <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
@@ -156,8 +167,8 @@ export function Checkbox({ checked, onChange, label, hideLabel, indeterminate }:
   return (
     <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-[14px]">
       <span className="relative grid size-[18px] shrink-0 place-items-center">
-        <input type="checkbox" className="peer absolute inset-0 cursor-pointer appearance-none rounded-[3px] border border-line2 bg-panel checked:border-glassmark checked:bg-glassmark" checked={checked} onChange={(e) => onChange(e.target.checked)} ref={(el) => { if (el) el.indeterminate = !!indeterminate; }} />
-        <Check size={13} strokeWidth={3.2} className="pointer-events-none relative text-white opacity-0 peer-checked:opacity-100" aria-hidden />
+        <input type="checkbox" className="peer absolute inset-0 cursor-pointer appearance-none rounded-[3px] border border-line2 bg-raise checked:border-mark checked:bg-mark" checked={checked} onChange={(e) => onChange(e.target.checked)} ref={(el) => { if (el) el.indeterminate = !!indeterminate; }} />
+        <Check size={13} strokeWidth={3.2} className="pointer-events-none relative text-btnink opacity-0 peer-checked:opacity-100" aria-hidden />
         {indeterminate && !checked && <span className="pointer-events-none absolute h-[2.5px] w-2.5 bg-ink2" />}
       </span>
       <span className={hideLabel ? 'sr-only' : ''}>{label}</span>

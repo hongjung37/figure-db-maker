@@ -95,7 +95,7 @@ function Body({ close }: { close: () => void }) {
         {items.map((it, i) => (
           <li key={`${it.group}-${it.id}`} role="presentation">
             {(i === 0 || items[i - 1].group !== it.group) && <div className="px-2.5 pb-1 pt-2.5 text-[12.5px] font-semibold text-ink3">{it.group}</div>}
-            <div id={`pal-${i}`} role="option" aria-selected={i === cur} onMouseMove={() => i !== cur && setAt(i)} onClick={() => run(it)} className={clsx('flex min-h-11 cursor-pointer items-center gap-3 rounded-ctl px-2.5 py-1', i === cur && 'bg-glasssoft')}>
+            <div id={`pal-${i}`} role="option" aria-selected={i === cur} onMouseMove={() => i !== cur && setAt(i)} onClick={() => run(it)} className={clsx('flex min-h-11 cursor-pointer items-center gap-3 rounded-ctl px-2.5 py-1', i === cur && 'bg-marksoft')}>
               {it.figure ? <FigureArt figure={it.figure} shadow={false} className="h-10 w-10" /> : it.icon && <span className="grid w-10 place-items-center text-ink2"><it.icon size={18} aria-hidden /></span>}
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">{it.label}</span>

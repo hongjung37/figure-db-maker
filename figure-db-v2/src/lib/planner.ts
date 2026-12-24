@@ -38,6 +38,12 @@ export interface Issue {
 const EPS = 0.05;
 const f1 = (n: number) => (Math.round(n * 10) / 10).toString();
 
+/**
+ * 앞에서 본 그림에서 피규어를 바닥보다 얼마나 올려 그릴지(cm). 안쪽에 둘수록 높다(depth 0은 맨 앞, 1은 맨 뒤).
+ * 남는 높이까지만 올린다. 들어가는 피규어의 머리가 위 선반에 잘려 보이지 않고, 넘치는 것은 넘친 만큼만 잘린다.
+ */
+export const liftOf = (tier: number, h: number, depth: number) => Math.min(0.5 + depth * 2.1, Math.max(0, tier - h));
+
 export function overlapArea(a: Placement, A: Dims, b: Placement, B: Dims): number {
   const dx = Math.min(a.x + A.w, b.x + B.w) - Math.max(a.x, b.x);
   const dz = Math.min(a.z + A.d, b.z + B.d) - Math.max(a.z, b.z);

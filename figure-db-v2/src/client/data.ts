@@ -1,6 +1,7 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { assignCovers } from '@/lib/cover';
 import type { Cabinet, FigureView, Scene, SceneSummary } from '@/lib/domain';
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/validate';
 import { api, errorText } from './api';
@@ -20,6 +21,12 @@ export const SHARED = {
   settings: read<Settings>('/api/settings'),
 };
 export const useFigures = () => useQuery({ queryKey: ['figures'], queryFn: SHARED.figures }).data ?? [];
+/** 작품마다 정해진 재킷 색 */
+export function useTones(): (series: string) => number {
+  const figures = useFigures();
+  const map = useMemo(() => assignCovers(figures.map((f) => f.series)), [figures]);
+  return (s) => map.get(s) ?? 0;
+}
 export const useCabinets = () => useQuery({ queryKey: ['cabinets'], queryFn: SHARED.cabinets }).data ?? [];
 /** 배치 화면은 받은 목록에서 시작해 통째로 저장한다. 바뀐 줄 알면서 아직 다시 읽지 못한 목록이면 ready가 아니다. */
 export function useFreshCabinets() {

@@ -387,7 +387,7 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Link href="/scan" aria-label="사진 목록으로" title="사진 목록으로" className="grid size-9 place-items-center rounded-ctl text-ink2 hover:bg-sunk"><ArrowLeft size={19} aria-hidden /></Link>
-        <input aria-label="사진 제목" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} onBlur={rename} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.currentTarget.blur()} className="min-w-0 flex-1 basis-[60%] rounded-ctl bg-transparent px-1.5 py-1 font-display text-[24px] font-semibold tracking-tight hover:bg-sunk focus:bg-panel sm:max-w-[420px] sm:basis-0" />
+        <input aria-label="사진 제목" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} onBlur={rename} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.currentTarget.blur()} className="min-w-0 flex-1 basis-[60%] rounded-ctl bg-transparent px-1.5 py-1 text-[22px] font-bold tracking-tight hover:bg-sunk focus:bg-raise sm:max-w-[420px] sm:basis-0" />
         <Segmented label="편집 방식" value={mode} onChange={(m) => { setMode(m); setDraw(false); }} options={[{ value: 'edit', label: '편집', icon: PenLine }, { value: 'map', label: '지도로 보기', icon: Eye }]} />
         <p role="status" className={clsx('ml-auto flex items-center gap-1 text-[13.5px]', saveState === 'error' ? 'font-semibold text-red' : 'text-ink2')}>
           {saveState === 'saved' && <Check size={15} aria-hidden />}
@@ -396,10 +396,10 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
         <IconButton label="사진 삭제" icon={Trash2} onClick={() => setConfirmDelete(true)} />
       </div>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
-        <div className="overflow-hidden rounded-ctl border border-line2 bg-panel">
+        <div className="overflow-hidden rounded-ctl border border-line2 bg-raise">
           <div className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
             <Button size="sm" variant="solid" icon={ScanSearch} disabled={!!progress} onClick={detect}>자동 탐지 실행</Button>
-            <Button size="sm" variant={draw ? 'line' : 'ghost'} icon={SquareDashed} aria-pressed={draw} className={draw ? 'border-glassmark! bg-glasssoft! text-glass' : ''} onClick={() => { setMode('edit'); setDraw(!draw); }}>새 박스</Button>
+            <Button size="sm" variant={draw ? 'line' : 'ghost'} icon={SquareDashed} aria-pressed={draw} className={draw ? 'border-mark! bg-marksoft! text-accent' : ''} onClick={() => { setMode('edit'); setDraw(!draw); }}>새 박스</Button>
             <span className="mx-1 h-5 w-px bg-line" />
             <IconButton label="되돌리기 (Ctrl+Z)" icon={Undo2} disabled={!hist.canUndo} onClick={hist.undo} />
             <IconButton label="다시 하기 (Ctrl+Shift+Z)" icon={Redo2} disabled={!hist.canRedo} onClick={hist.redo} />
@@ -492,14 +492,14 @@ function Editor({ scene, initialBox }: { scene: Scene; initialBox?: string }) {
             )}
             {progress && (
               <div className="absolute inset-0 grid place-items-center bg-[#0b1210]/55" onPointerDown={(e) => e.stopPropagation()}>
-                <div className="w-[300px] rounded-lg bg-panel p-5" role="status">
-                  <p className="font-display text-[18px] font-semibold">피규어를 찾는 중</p>
+                <div className="w-[300px] rounded-lg bg-raise p-5" role="status">
+                  <p className="text-[16.5px] font-bold">피규어를 찾는 중</p>
                   <p className="text-[13px] text-ink2">{progress.provider || '준비 중'}</p>
                   {progress.note && <p className="mt-2 text-[13px] font-semibold text-amber">{progress.note}. 로컬 탐지기로 바꿨습니다.</p>}
                   <ol className="mt-3 space-y-1.5">
                     {progress.stages.map((s, i) => (
                       <li key={s.key} className={clsx('flex items-center gap-2.5 text-[14.5px]', i > progress.at ? 'text-ink3' : i === progress.at ? 'font-semibold' : 'text-ink2')}>
-                        <span className={clsx('grid size-5 place-items-center rounded-full', i < progress.at ? 'bg-glassmark text-white' : i === progress.at ? 'border-2 border-glassmark border-t-transparent motion-safe:animate-spin' : 'border-2 border-line2')}>{i < progress.at && <Check size={12} strokeWidth={3.5} aria-hidden />}</span>
+                        <span className={clsx('grid size-5 place-items-center rounded-full', i < progress.at ? 'bg-mark text-btnink' : i === progress.at ? 'border-2 border-mark border-t-transparent motion-safe:animate-spin' : 'border-2 border-line2')}>{i < progress.at && <Check size={12} strokeWidth={3.5} aria-hidden />}</span>
                         {s.label}
                       </li>
                     ))}

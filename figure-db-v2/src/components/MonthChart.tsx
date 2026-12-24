@@ -16,7 +16,7 @@ export default function MonthChart({ cells, now, selected, onSelect, figures }: 
     const rel = c.releases.slice(0, c.releases.length > 2 ? 1 : 2);
     return (
       <g transform={`translate(${x},${y})`} onClick={() => onSelect(c.ym)} style={{ cursor: 'pointer' }}>
-        <rect x={-21} y={0} width={42} height={92} rx={4} fill={on ? 'var(--glass-soft)' : 'transparent'} />
+        <rect x={-21} y={0} width={42} height={92} rx={4} fill={on ? 'var(--mark-soft)' : 'transparent'} />
         <text y={18} textAnchor="middle" fontSize={13} fontWeight={on || c.ym === now ? 700 : 500} fill={on ? 'var(--ink)' : 'var(--ink2)'}>{c.ym === now ? '이번 달' : `${m}월`}</text>
         {(m === 1 || c === cells[0]) && <text y={33} textAnchor="middle" fontSize={11.5} fill="var(--ink3)">{c.ym.slice(0, 4)}</text>}
         {rel.map((r, i) => <image key={r.figureId} href={figureImage(figures.get(r.figureId)!)} x={c.releases.length > 1 ? -20 + i * 19 : -13} y={40} width={c.releases.length > 1 ? 21 : 26} height={46} preserveAspectRatio="xMidYMax meet" />)}
@@ -50,7 +50,7 @@ export default function MonthChart({ cells, now, selected, onSelect, figures }: 
             const c = payload?.[0]?.payload as MonthCell | undefined;
             if (!active || !c) return null;
             return (
-              <div className="num rounded-ctl border border-line2 bg-panel px-3 py-2 text-[13px] shadow-lg">
+              <div className="num rounded-ctl border border-line2 bg-raise px-3 py-2 text-[13px] shadow-lg">
                 <b>{c.ym.replace('-', '년 ').replace(' 0', ' ')}월</b>
                 {c.paid > 0 && <div>낸 돈 {won(c.paid)}</div>}
                 {c.due > 0 && <div>낼 돈 {won(c.due)}</div>}
@@ -60,7 +60,7 @@ export default function MonthChart({ cells, now, selected, onSelect, figures }: 
             );
           }}
         />
-        <Bar dataKey="paid" stackId="a" isAnimationActive={false} shape={shape('var(--glass-mark)', false)} />
+        <Bar dataKey="paid" stackId="a" isAnimationActive={false} shape={shape('var(--mark)', false)} />
         <Bar dataKey="due" stackId="a" isAnimationActive={false} shape={shape('var(--amber-mark)', true)} />
       </BarChart>
     </ResponsiveContainer>
