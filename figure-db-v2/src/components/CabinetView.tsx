@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { displayName, type Cabinet, type Figure, type Finish } from '@/lib/domain';
-import { dimsOf, type Issue } from '@/lib/planner';
+import { dimsOf, liftOf, type Issue } from '@/lib/planner';
 import { FigureArt } from './FigureArt';
 
 /** 선반 판 두께와 틀 두께(cm). 화면 비율 계산에 함께 쓴다. */
@@ -55,7 +55,7 @@ export function CabinetView({ cabinet, figures, issues, selected, hidden, onPick
               const d = dimsOf(f);
               const bad = issues?.get(f.id)?.filter((i) => i.severity === 'error') ?? [];
               const depth = Math.max(0, Math.min(1, p.z / Math.max(1, cabinet.depth - d.d)));
-              const lift = 0.5 + depth * 2.1;
+              const lift = liftOf(t.height, d.h, depth);
               // 층보다 큰 피규어는 천장에서 잘라 그린다. 위층이나 화면 밖을 덮지 않고, 안 들어간다는 것도 바로 보인다.
               const tall = d.h > t.height - lift;
               const Tag = onPick ? 'button' : 'div';

@@ -9,7 +9,7 @@ import { addMonths, sceneTitle, type Figure, type FigureView, type Payment, type
 import { compareFigures, findDuplicates, pairKey } from '@/lib/duplicates';
 import { cropArea, mergeDetections, moveRect, pinchView, rectFrom, resizeRect, zoomAt } from '@/lib/geometry';
 import { autoMap, interpretRows, isLegacyCsv, LEGACY_HEADERS, parseCategory, parseCsv, parseDate, parseJson, parseMoney, parseStatus, photoColumn, toCsv, toJson, toLegacyCsv, toMarkdown, decodeText } from '@/lib/io';
-import { arrange, checkPlacements, dimsOf, efficiency, snap, type Dims } from '@/lib/planner';
+import { arrange, checkPlacements, dimsOf, efficiency, liftOf, snap, type Dims } from '@/lib/planner';
 import { filterFigures, parseQuery, sortFigures, stringifyQuery, toggleSort } from '@/lib/query';
 import { clip, layoutRows, showcaseSvg, xml, type ShowItem } from '@/lib/showcase';
 import { computeStats, monthlyTimeline } from '@/lib/stats';
@@ -70,6 +70,13 @@ describe('중복 감지', () => {
 });
 
 describe('배치 계산', () => {
+  it('안쪽에 둘수록 올려 그리되, 들어가는 피규어의 머리는 위 선반에 닿지 않는다', () => {
+    expect(liftOf(31, 26, 0)).toBeCloseTo(0.5);
+    expect(liftOf(31, 26, 1)).toBeCloseTo(2.6);
+    for (const depth of [0, 0.5, 1]) expect(10.4 + liftOf(11, 10.4, depth)).toBeLessThanOrEqual(11);
+    // 넘치는 것은 바닥에 붙여 넘친 만큼만 잘리게 한다
+    expect(liftOf(11, 11.6, 0.5)).toBe(0);
+  });
   const cab = { id: 'c', name: '', width: 60, depth: 30, finish: 'glass' as const, isSample: false, tiers: [{ id: 't1', height: 30, cells: 2 }, { id: 't2', height: 15, cells: 1 }], placements: [] as Placement[] };
   const dims = new Map<string, Dims>([['a', { w: 10, h: 25, d: 10, guessed: false }], ['b', { w: 10, h: 25, d: 10, guessed: false }]]);
   const at = (figureId: string, tierId: string, x: number, z = 10): Placement => ({ figureId, tierId, x, z });
