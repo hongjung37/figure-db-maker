@@ -23,6 +23,7 @@
   --ink3: #5d7288;
   --line: #e4eaf0;
   --line2: #cbd5e1;
+  --thumb: #a9b8c7;
   --accent: #012b55;
   --mark: #012b55;
   --mark-soft: #e6edf4;
@@ -55,6 +56,7 @@
   --ink3: #8b9fb4;
   --line: #1e2937;
   --line2: #37475a;
+  --thumb: #4a5d73;
   --accent: #dbe5ef;
   --mark: #b4c6d9;
   --mark-soft: #1f2d3f;
@@ -142,6 +144,20 @@
   :focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; border-radius: 2px; }
   ::selection { background: var(--mark-soft); }
   dialog { color: inherit; }
+  /*
+   * 스크롤바는 토큰 색의 가는 막대만 보인다. 잡는 자리는 막대보다 넓다.
+   * scrollbar-width나 scrollbar-color를 함께 쓰면 크롬이 아래 모양을 무시하므로 파이어폭스에만 준다.
+   */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--thumb) content-box; }
+  ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: var(--ink3); }
+  /* 페이지 스크롤바 바로 옆에 서는 칸. 마우스를 올리거나 안에 초점이 있을 때만 막대를 보여 두 줄로 서지 않게 한다 */
+  .bar-on-hover:not(:hover, :focus-within)::-webkit-scrollbar-thumb { background-color: transparent; }
+  @supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+    .bar-on-hover:not(:hover, :focus-within) { scrollbar-color: transparent transparent; }
+  }
   table { font-variant-numeric: tabular-nums; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

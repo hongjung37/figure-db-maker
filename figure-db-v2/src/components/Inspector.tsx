@@ -66,7 +66,7 @@ export function Inspector() {
     </>
   );
   if (!roomy) return <Modal open onClose={unpick} title={displayName(f)} kind="sheet" width={440} headless><div className="min-h-full bg-panel">{body}</div></Modal>;
-  return <aside aria-label="고른 피규어" className="sticky top-0 z-30 h-dvh w-[380px] shrink-0 overflow-y-auto border-l border-line bg-panel wide:w-[460px]">{body}</aside>;
+  return <aside aria-label="고른 피규어" className="bar-on-hover sticky top-0 z-30 h-dvh w-[380px] shrink-0 overflow-y-auto border-l border-line bg-panel wide:w-[460px]">{body}</aside>;
 }
 
 /** 이름표 아래에 값을 둔 두 칸짜리 표. 비어 있는 값은 싣지 않는다 */
