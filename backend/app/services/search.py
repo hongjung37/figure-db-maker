@@ -14,6 +14,8 @@ from urllib.parse import urlparse
 import requests
 from PIL import Image
 
+from ..config import DEFAULT_GEMINI_MODEL
+
 TRUSTED_DOMAINS: dict[str, int] = {
     "myfigurecollection.net": 50,
     "goodsmile.info": 45,
@@ -90,6 +92,73 @@ def infer_goods_type(title: str) -> str:
     ):
         return "스케일피규어"
     return "기타"
+
+
+GOODS_TYPES = (
+    "스케일피규어",
+    "경품피규어",
+    "넨도로이드",
+    "아크릴",
+    "누이",
+    "캔뱃지",
+    "키링",
+    "브로마이드+포스터",
+    "책",
+    "블루레이",
+    "음악 앨범",
+    "카드지갑",
+    "옷",
+    "기타",
+)
+
+
+def normalize_goods_type(category: str, title: str) -> str:
+    """모델이 준 분류가 화면의 선택지에 없으면 제목으로 다시 짐작한다."""
+    category = (category or "").strip()
+    return category if category in GOODS_TYPES else infer_goods_type(title)
+
+
+def _http_url(url: Any) -> str:
+    url = str(url or "").strip()
+    return url if url.startswith(("http://", "https://")) else ""
+
+
+class UnreadableResponseError(ValueError):
+    """모델이 답은 했지만 후보 목록으로 읽을 수 없다."""
+
+
+def parse_candidates(raw_text: str) -> list[dict[str, Any]]:
+    """모델 답변에서 후보 배열을 꺼낸다.
+
+    코드 블록, 앞뒤 설명, `[1]` 같은 인용 표시가 섞여 있어도 객체 배열만 찾는다.
+    """
+    text = (raw_text or "").strip()
+    if not text:
+        return []
+    decoder = json.JSONDecoder()
+    saw_empty_list = False
+    for match in re.finditer(r"\[", text):
+        try:
+            value, _ = decoder.raw_decode(text[match.start():])
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(value, list):
+            continue
+        if not value:
+            saw_empty_list = True
+            continue
+        if all(isinstance(v, dict) for v in value):
+            return value
+    for match in re.finditer(r"\{", text):
+        try:
+            value, _ = decoder.raw_decode(text[match.start():])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and value.get("title"):
+            return [value]
+    if saw_empty_list:
+        return []
+    raise UnreadableResponseError("검색 모델의 답변을 후보 목록으로 읽지 못했습니다.")
 
 
 def infer_major_category(item_type: str) -> str:
@@ -221,7 +290,7 @@ class GeminiGroundingProvider(SearchProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-3.8-flash",
+        model: str = DEFAULT_GEMINI_MODEL,
         thinking_level: str = "low",
     ):
         from google import genai
@@ -264,19 +333,16 @@ class GeminiGroundingProvider(SearchProvider):
                         ):
                             citations.append(ann.url)
 
-        raw_text = (interaction.output_text or "").strip()
-        json_match = re.search(r"\[.*\]", raw_text, flags=re.DOTALL)
-        parsed = json.loads(json_match.group(0)) if json_match else []
+        parsed = parse_candidates(interaction.output_text or "")
 
         results: list[dict[str, Any]] = []
         for idx, item in enumerate(parsed[:top_k]):
-            url = (item.get("url") or "").strip()
+            title = str(item.get("title") or "").strip()
+            if not title:
+                continue
+            url = _http_url(item.get("url"))
             if not url and idx < len(citations):
-                url = citations[idx]
-            title = (item.get("title") or "").strip()
-            inferred_type = (item.get("category") or "").strip() or infer_goods_type(
-                title
-            )
+                url = _http_url(citations[idx])
             results.append(
                 {
                     "title": title,
@@ -284,9 +350,27 @@ class GeminiGroundingProvider(SearchProvider):
                     "source_domain": _normalize_domain(url) if url else "gemini",
                     "thumbnail": None,
                     "score": float(100 - idx * 10),
-                    "inferred_type": inferred_type,
-                    "character_ko": (item.get("character_ko") or "").strip(),
-                    "series_ko": (item.get("series_ko") or "").strip(),
+                    "inferred_type": normalize_goods_type(str(item.get("category") or ""), title),
+                    "character_ko": str(item.get("character_ko") or "").strip(),
+                    "series_ko": str(item.get("series_ko") or "").strip(),
                 }
             )
         return results
+
+
+class ProviderNotConfiguredError(ValueError):
+    """키가 없거나 모르는 검색기."""
+
+
+def build_provider(name: str, env: dict[str, str]) -> SearchProvider:
+    if name == "gemini":
+        if not env.get("gemini_api_key"):
+            raise ProviderNotConfiguredError("GEMINI_API_KEY가 .env에 설정되어 있지 않습니다.")
+        return GeminiGroundingProvider(
+            env["gemini_api_key"], model=env.get("gemini_model") or DEFAULT_GEMINI_MODEL
+        )
+    if name == "serpapi":
+        if not env.get("serpapi_api_key"):
+            raise ProviderNotConfiguredError("SERPAPI_API_KEY가 .env에 설정되어 있지 않습니다.")
+        return SerpApiLensProvider(env["serpapi_api_key"])
+    raise ProviderNotConfiguredError(f"Unknown provider: {name}")

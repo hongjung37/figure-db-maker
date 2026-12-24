@@ -222,6 +222,14 @@ def get_item_row(item_id: str) -> sqlite3.Row | None:
         return conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
 
 
+def count_confirmed_items(scene_id: str) -> int:
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM items WHERE scene_id = ? AND status_state = 'confirmed'",
+            (scene_id,),
+        ).fetchone()[0]
+
+
 def list_items(status_state: str | None = None) -> list[dict[str, Any]]:
     with get_conn() as conn:
         if status_state:
@@ -257,23 +265,61 @@ def update_item_box(
     return row_to_item_dict(row) if row else None
 
 
+def set_white_crop_path(item_id: str, white_crop_path: str | None) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE items SET white_crop_path = ? WHERE id = ?",
+            (white_crop_path, item_id),
+        )
+
+
+def candidate_provider(candidate: dict[str, Any]) -> str:
+    """후보를 낸 검색기. provider 칸이 없던 예전 후보는 내용으로 짐작한다."""
+    if candidate.get("provider"):
+        return str(candidate["provider"])
+    if candidate.get("source_domain") == "gemini" or candidate.get("character_ko") or candidate.get("series_ko"):
+        return "gemini"
+    return "serpapi"
+
+
+def merge_candidates(
+    existing: list[dict[str, Any]],
+    new: list[dict[str, Any]],
+    provider: str,
+) -> list[dict[str, Any]]:
+    """같은 검색기의 예전 후보만 새 결과로 바꾸고, 다른 검색기의 후보는 남긴다."""
+    fresh = [{**c, "provider": provider} for c in new]
+    kept = [
+        {**c, "provider": candidate_provider(c)}
+        for c in existing
+        if candidate_provider(c) != provider
+    ]
+    return fresh + kept
+
+
 def save_item_candidates(
     item_id: str,
     candidates: list[dict[str, Any]],
+    provider: str,
 ) -> dict[str, Any] | None:
     now = utc_now_iso()
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         if not row:
             return None
-        next_state = "confirmed" if row["status_state"] == "confirmed" else "identified"
+        merged = merge_candidates(json.loads(row["candidates_json"] or "[]"), candidates, provider)
+        # 확정한 것은 그대로 두고, 후보가 하나도 없으면 아직 식별 전으로 둔다
+        if row["status_state"] == "confirmed":
+            next_state = "confirmed"
+        else:
+            next_state = "identified" if merged else "detected"
         conn.execute(
             """
             UPDATE items
             SET candidates_json = ?, status_state = ?, updated_at = ?
             WHERE id = ?
             """,
-            (json.dumps(candidates, ensure_ascii=False), next_state, now, item_id),
+            (json.dumps(merged, ensure_ascii=False), next_state, now, item_id),
         )
         updated = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
     return row_to_item_dict(updated) if updated else None

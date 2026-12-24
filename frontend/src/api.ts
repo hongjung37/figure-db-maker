@@ -1,4 +1,5 @@
 import type {
+  BatchSearchResult,
   CropVariant,
   FigureItem,
   NotionExportResult,
@@ -35,8 +36,11 @@ export const api = {
     form.append("box_threshold", String(boxThreshold));
     return request<Scene>("/api/scenes", { method: "POST", body: form });
   },
-  deleteScene: (sceneId: string) =>
-    request<{ deleted: boolean }>(`/api/scenes/${sceneId}`, { method: "DELETE" }),
+  /** force가 없으면 확정한 피규어가 묶인 사진은 서버가 409로 거절한다 */
+  deleteScene: (sceneId: string, force = false) =>
+    request<{ deleted: boolean }>(`/api/scenes/${sceneId}${force ? "?force=true" : ""}`, {
+      method: "DELETE",
+    }),
   addManualBox: (sceneId: string, box: [number, number, number, number]) =>
     request<FigureItem>(`/api/scenes/${sceneId}/items`, {
       method: "POST",
@@ -65,7 +69,7 @@ export const api = {
     provider: SearchProviderName,
     variant: CropVariant
   ) =>
-    request<FigureItem[]>(`/api/scenes/${sceneId}/search-batch`, {
+    request<BatchSearchResult>(`/api/scenes/${sceneId}/search-batch`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ item_ids: itemIds, provider, variant, top_k: 3 }),
@@ -87,6 +91,7 @@ export const api = {
     notion_token?: string;
     database_id?: string;
     include_already_exported?: boolean;
+    include_similar?: boolean;
   }) =>
     request<NotionExportResult>("/api/export/notion", {
       method: "POST",
