@@ -212,6 +212,33 @@ class SearchProvider(ABC):
         raise NotImplementedError
 
 
+class SerpApiError(RuntimeError):
+    """SerpAPI로 찾지 못했다. 메시지는 화면에 그대로 보여 줄 수 있다."""
+
+
+def _call_serpapi(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+    """SerpAPI를 부른다.
+
+    키가 요청 주소에 들어가고 requests의 오류 문구에는 그 주소가 섞이므로, 그 문구를 밖으로 내보내지 않는다.
+    """
+    try:
+        resp = requests.request(method, f"https://serpapi.com/{path}", timeout=30, **kwargs)
+    except requests.Timeout:
+        raise SerpApiError("SerpAPI가 제때 답하지 않았습니다. 잠시 뒤 다시 해 주세요.") from None
+    except requests.RequestException:
+        raise SerpApiError("SerpAPI에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.") from None
+    if resp.status_code == 401:
+        raise SerpApiError("SerpAPI 키가 올바르지 않습니다. .env의 SERPAPI_API_KEY를 확인해 주세요.")
+    if resp.status_code == 429:
+        raise SerpApiError("SerpAPI 사용 한도를 넘었습니다.")
+    if not resp.ok:
+        raise SerpApiError(f"SerpAPI가 요청을 거절했습니다({resp.status_code}).")
+    try:
+        return resp.json()
+    except ValueError:
+        raise SerpApiError("SerpAPI의 답을 읽지 못했습니다.") from None
+
+
 class SerpApiLensProvider(SearchProvider):
     name = "serpapi"
 
@@ -220,27 +247,25 @@ class SerpApiLensProvider(SearchProvider):
 
     def search(self, image_path: Path, top_k: int = 3) -> list[dict[str, Any]]:
         img_bytes = _compress_under_limit(image_path)
-        upload_resp = requests.post(
-            "https://serpapi.com/image",
+        uploaded = _call_serpapi(
+            "POST",
+            "image",
             files={"image": (image_path.name, img_bytes, "image/jpeg")},
             data={"api_key": self.api_key},
-            timeout=30,
         )
-        upload_resp.raise_for_status()
-        image_id = upload_resp.json()["image_id"]
-
-        search_resp = requests.get(
-            "https://serpapi.com/search",
+        if not uploaded.get("image_id"):
+            raise SerpApiError("SerpAPI가 사진을 받지 않았습니다.")
+        found = _call_serpapi(
+            "GET",
+            "search",
             params={
                 "engine": "google_lens",
-                "image_id": image_id,
+                "image_id": uploaded["image_id"],
                 "api_key": self.api_key,
                 "hl": "en",
             },
-            timeout=30,
         )
-        search_resp.raise_for_status()
-        raw_matches = search_resp.json().get("visual_matches", [])
+        raw_matches = found.get("visual_matches", [])
 
         candidates: list[dict[str, Any]] = []
         for idx, m in enumerate(raw_matches):
