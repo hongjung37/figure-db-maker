@@ -16,6 +16,7 @@ import { computeStats, monthlyTimeline } from '@/lib/stats';
 import { chosung, josa, searchScore, similarity } from '@/lib/text';
 import { figureCreate, figureSnapshot, isRealDate } from '@/lib/validate';
 import { detectContours, floodMatte } from '@/lib/vision/contour';
+import { boughtIn, groupBy, lifetime, yearTable } from '@/lib/yearly';
 
 let n = 0;
 const fig = (p: Partial<FigureView> = {}): FigureView => ({
@@ -56,6 +57,39 @@ describe('중복 감지', () => {
     expect(compareFigures({ ...a, scale: '1/7' }, { ...a, scale: '1/8' })).toBeNull();
   });
   it('같은 캐릭터의 다른 제품은 중복이 아니다', () => expect(compareFigures(fig({ name: '세레나 유리정원의 마녀 Ver.', character: '세레나' }), fig({ name: '세레나 겨울 온실 Ver.', character: '세레나' }))).toBeNull());
+  it('연도, 버전, 번호, 넨돌이 다르면 이름이 비슷해도 다른 제품이다', () => {
+    const levels = (x: string, y: string) => {
+      const [p, q] = [fig({ name: x, character: '하루' }), fig({ name: y, character: '하루' })];
+      // 이름이 덜 닮아서 빠진 것이면 이 테스트가 뜻이 없다
+      expect(similarity(x, y), `${x} / ${y}`).toBeGreaterThanOrEqual(0.6);
+      return [compareFigures(p, q)?.level, compareFigures(q, p)?.level];
+    };
+    for (const [x, y] of [
+      ['눈꽃하루2016 경품', '눈꽃하루 2012 경품'],
+      ['눈꽃하루 ２０１６', '눈꽃하루 2012'],
+      ['꼬마콩 하루', '꼬마콩 하루 2.0'],
+      ['꼬마콩 하루 Ver.2', '꼬마콩 하루 Ver.3'],
+      ['꼬마콩 하루', '꼬마콩 하루 넨돌'],
+      ['넨도로이드 하루', '넨도로이드 돌 하루'],
+      ['Nendoroid Haru', 'Nendoroid Doll Haru'],
+      ['넨도로이드 061 눈꽃하루', '넨도로이드 725 눈꽃하루'],
+      ['꼬마콩 하루 5주년', '꼬마콩 하루 10주년'],
+    ]) expect(levels(x, y), `${x} / ${y}`).toEqual([undefined, undefined]);
+    // 한쪽에만 적힌 연도와 번호, 스케일·수량·크기는 다른 제품이라는 근거가 아니다
+    for (const [x, y] of [
+      ['꼬마콩 눈꽃하루', '꼬마콩 눈꽃하루 2016'],
+      ['꼬마콩 눈꽃하루', '꼬마콩 725 눈꽃하루'],
+      ['꼬마콩 061 눈꽃하루', '꼬마콩 61 눈꽃하루'],
+      ['꼬마콩 눈꽃하루 2.0', '꼬마콩 눈꽃하루 Ver.2'],
+      ['꼬마콩 하루 1.0', '꼬마콩 하루 피규어'],
+      ['눈꽃하루 2016 1/7', '눈꽃하루 2016 1/8'],
+      ['꼬마콩 하루 (2체)', '꼬마콩 하루 (3체)'],
+      ['꼬마콩 눈꽃하루 20cm', '꼬마콩 눈꽃하루 21.5cm'],
+      ['넨도로이드 하루 돌격', '넨도로이드 하루 돌진'],
+      ['넨도로이드 돌격 하루', '넨도로이드 하루'],
+    ]) expect(levels(x, y), `${x} / ${y}`).toEqual(['likely', 'likely']);
+    expect(compareFigures(fig({ name: '꼬마콩 하루 2.0' }), fig({ name: '꼬마콩 하루 2.0' }))?.level).toBe('same');
+  });
   it('판매한 것과 의도한 중복은 뺀다', () => {
     const b = { ...a, id: 'b' };
     expect(findDuplicates([a, b])).toHaveLength(1);
@@ -245,6 +279,60 @@ describe('통계', () => {
     expect(m.map((c) => [c.ym, c.paid, c.due, c.releases.length])).toEqual([['2026-02', 50, 30, 0], ['2026-03', 0, 250, 1]]);
   });
   it('빈 컬렉션', () => expect(computeStats([], '2026-01-01').value).toBe(0));
+});
+
+describe('연도별 통계', () => {
+  const pay = (kind: 'full' | 'deposit' | 'balance' | 'shipping', amount: number, paidDate: string | null, dueDate: string | null = null) => ({ id: `y${++n}`, figureId: 'x', kind, amount, dueDate, paidDate });
+  const buy = (name: string, date: string, price: number, p: Partial<FigureView> = {}) => fig({ name, purchaseDate: date, price, payments: [pay('full', price, date)], ...p });
+  const list = [
+    buy('가', '2022-01-01', 40_000, { series: '갑', category: 'sd' }),
+    buy('나', '2022-05-01', 100_000, { series: '을', status: 'sold' }),
+    // 2023년에 예약금을, 2024년에 잔금과 배송비를 냈다. 2023년에 산 것이 아니다
+    fig({ name: '다', series: '갑', purchaseDate: '2024-02-01', price: 200_000, payments: [pay('deposit', 50_000, '2023-06-01'), pay('balance', 150_000, '2024-02-01'), pay('shipping', 4_000, '2024-02-03')] }),
+    // 산 해를 모른다. 가격은 안다
+    fig({ name: '라', series: '갑', price: 55_000 }),
+    // 받지 않은 예약은 산 개수에 넣지 않는다
+    fig({ name: '마', status: 'preorder', price: 90_000, payments: [pay('deposit', 10_000, '2024-03-01'), pay('balance', 80_000, null, '2026-01-01')] }),
+    fig({ name: '바', status: 'wish', price: 999_000 }),
+    // 가격을 적지 않은 것
+    fig({ name: '사', purchaseDate: '2024-01-01', price: null }),
+  ];
+  const rows = yearTable(list, 2025);
+  it('돈은 낸 해에, 개수는 산 해에 넣고, 빈 해도 한 줄을 차지한다', () => {
+    expect(rows.map((r) => [r.year, r.paid, r.count, r.avg, r.due, r.change])).toEqual([
+      [2022, 140_000, 2, 70_000, 0, null],
+      [2023, 50_000, 0, null, 0, -90_000],
+      [2024, 164_000, 2, 200_000, 0, 114_000],
+      [2025, 0, 0, null, 0, -164_000],
+      [2026, 0, 0, null, 80_000, null], // 아직 오지 않은 해는 견주지 않는다
+      [null, 55_000, 1, 55_000, 0, null],
+    ]);
+    expect(rows.map((r) => r.top?.name)).toEqual(['나', undefined, '다', undefined, undefined, '라']);
+  });
+  it('통틀어 센 값은 줄을 더한 것과 같다', () => {
+    const all = lifetime(list, 2025);
+    expect(all).toEqual({ paid: 409_000, count: 5, avg: 98_750, perYear: Math.round(354_000 / 4), sold: 1 });
+    expect(rows.reduce((s, r) => s + r.paid, 0)).toBe(all.paid);
+    expect(rows.reduce((s, r) => s + r.count, 0)).toBe(all.count);
+    expect(lifetime([], 2025)).toEqual({ paid: 0, count: 0, avg: null, perYear: null, sold: 0 });
+  });
+  it('어디에 썼는지 나눠도 합이 맞고, 고른 해만 센다', () => {
+    for (const by of ['series', 'category', 'manufacturer', 'band'] as const)
+      for (const r of rows) expect(groupBy(list, r.year, by, 'paid').reduce((s, g) => s + g.paid, 0), `${by} ${r.year}`).toBe(r.paid);
+    expect(groupBy(list, 'all', 'series', 'paid').map((g) => [g.label, g.paid])).toEqual([['갑', 299_000], ['을', 100_000], ['미입력', 10_000]]);
+    expect(groupBy(list, 'all', 'series', 'count').map((g) => [g.label, g.count])).toEqual([['갑', 3], ['을', 1], ['미입력', 1]]);
+    expect(groupBy(list, 2022, 'category', 'avg').map((g) => [g.label, g.avg])).toEqual([['스케일 피규어', 100_000], ['데포르메', 40_000]]);
+    expect(groupBy(list, 'all', 'band', 'count').map((g) => [g.label, g.count])).toEqual([['3만~5만원', 1], ['5만~10만원', 1], ['10만~20만원', 1], ['20만원 이상', 1], ['미입력', 1]]);
+  });
+  it('그해에 산 것을 비싼 것부터', () => {
+    expect(boughtIn(list, 2024).map((f) => f.name)).toEqual(['다', '사']);
+    expect(boughtIn(list, null).map((f) => f.name)).toEqual(['라']);
+    expect(boughtIn(list, 'all')).toHaveLength(5);
+  });
+  it('연도를 잘못 적은 것이 있어도 표가 수백 줄이 되지 않는다', () => {
+    const odd = yearTable([buy('옛날', '0205-01-01', 1_000), buy('요즘', '2025-01-01', 1_000)], 2025);
+    expect(odd.map((r) => [r.year, r.change])).toEqual([[205, null], [2025, null]]);
+  });
 });
 
 describe('정렬과 거르기', () => {

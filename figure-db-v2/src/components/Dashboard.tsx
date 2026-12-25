@@ -215,7 +215,7 @@ function Months({ figures, today, onOpen }: { figures: FigureView[]; today: stri
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-[20px]">월별 지출과 발매</h2>
-          <p className="mt-0.5 text-[13.5px] text-ink2">지난 1년과 앞으로 6개월입니다. 달을 누르면 내역이 나옵니다.</p>
+          <p className="mt-0.5 text-[13.5px] text-ink2">지난 1년과 앞으로 6개월입니다. 달을 누르면 내역이 나옵니다. <Link href="/stats" className="whitespace-nowrap underline decoration-line2 underline-offset-4 hover:text-ink hover:decoration-ink">연도별로 보기</Link></p>
         </div>
         <div className="flex gap-5 text-[13.5px] text-ink2">
           <span className="flex items-center gap-2"><i className="size-3 rounded-[2px] bg-mark" />낸 돈</span>

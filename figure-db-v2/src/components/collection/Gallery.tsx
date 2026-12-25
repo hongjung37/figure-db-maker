@@ -24,7 +24,7 @@ function useKeepInView(picked?: string) {
   return root;
 }
 
-function CoverButton({ figure: f, tone, dup, on, onOpen }: { figure: Item; tone: number; dup?: boolean; on: boolean; onOpen: (id: string) => void }) {
+function CoverButton({ figure: f, tone, dup, on, onOpen, caption }: { figure: Item; tone: number; dup?: boolean; on: boolean; onOpen: (id: string) => void; caption?: string }) {
   const name = displayName(f);
   const mark = markOf(f, dup);
   return (
@@ -34,7 +34,7 @@ function CoverButton({ figure: f, tone, dup, on, onOpen }: { figure: Item; tone:
         {mark && <span className="absolute bottom-0 right-0 bg-[rgb(6_14_25/.82)] px-2 py-0.5 text-[12px] font-semibold text-white">{mark}</span>}
       </span>
       <span className="mt-2.5 block truncate text-[15.5px] font-bold leading-snug tracking-[-0.02em] wide:text-[17px]">{name}</span>
-      <span className="block truncate text-[13px] text-ink2">{f.name !== name ? f.name : f.manufacturer || f.series}</span>
+      <span className="block truncate text-[13px] text-ink2">{caption ?? (f.name !== name ? f.name : f.manufacturer || f.series)}</span>
     </button>
   );
 }
@@ -51,8 +51,8 @@ export function Covers({ list, tone, dupIds, picked, onOpen }: Views) {
   );
 }
 
-/** 옆으로 넘기는 재킷 한 줄. 한 번에 보이는 만큼씩 넘긴다. 다 보이면 버튼이 없다. */
-export function CoverRow({ title, more, list, tone, picked, onOpen }: Views & { title: string; more?: ReactNode }) {
+/** 옆으로 넘기는 재킷 한 줄. 한 번에 보이는 만큼씩 넘긴다. 다 보이면 버튼이 없다. caption을 주면 제품명 대신 적는다. */
+export function CoverRow({ title, more, list, tone, picked, onOpen, caption }: Views & { title: string; more?: ReactNode; caption?: (f: Item) => string }) {
   const row = useSideways<HTMLUListElement>(list.length);
   return (
     <section aria-label={title} className="@container">
@@ -62,7 +62,7 @@ export function CoverRow({ title, more, list, tone, picked, onOpen }: Views & { 
         <Turns of={row} name="재킷" />
       </div>
       <ul ref={row.ref} className="cover-row">
-        {list.map((f) => <li key={f.id}><CoverButton figure={f} tone={tone(f.series)} on={picked === f.id} onOpen={onOpen} /></li>)}
+        {list.map((f) => <li key={f.id}><CoverButton figure={f} tone={tone(f.series)} on={picked === f.id} onOpen={onOpen} caption={caption?.(f)} /></li>)}
       </ul>
     </section>
   );

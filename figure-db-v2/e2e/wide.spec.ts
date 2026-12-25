@@ -5,8 +5,8 @@ for (const [width, height] of [[2560, 1440], [3840, 2160]] as const)
   test.describe(`${width}×${height}`, () => {
     test.use({ viewport: { width, height } });
 
-    test('홈과 컬렉션이 화면 폭을 쓴다', async ({ page }) => {
-      for (const p of ['/', '/collection']) {
+    test('홈과 컬렉션, 통계가 화면 폭을 쓴다', async ({ page }) => {
+      for (const p of ['/', '/collection', '/stats']) {
         await page.goto(p);
         await expect(page.locator('main h1')).toBeVisible();
         const main = await rect(page.locator('main'));

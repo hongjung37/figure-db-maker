@@ -1,7 +1,7 @@
 'use client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { clsx } from 'clsx';
-import { Database, Home, LayoutGrid, Moon, Plus, Rows3, ScanSearch, Search, Share2, Sun, X } from 'lucide-react';
+import { ChartColumn, Database, Home, LayoutGrid, Moon, Plus, Rows3, ScanSearch, Search, Share2, Sun, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -21,6 +21,7 @@ import { Button, IconButton } from './ui';
 export const NAV = [
   { href: '/', label: '홈', icon: Home },
   { href: '/collection', label: '컬렉션', icon: LayoutGrid },
+  { href: '/stats', label: '통계', icon: ChartColumn },
   { href: '/scan', label: '사진 스캔', icon: ScanSearch },
   { href: '/planner', label: '배치', icon: Rows3 },
   { href: '/share', label: '공유', icon: Share2 },
@@ -136,7 +137,7 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
         <Inspector />
       </div>
-      <nav aria-label="주 메뉴" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-6 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="주 메뉴" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-7 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden">
         {NAV.map((n) => (
           <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined} className={clsx('flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11.5px]', active(n.href) ? 'font-bold text-ink' : 'font-medium text-ink3')}>
             <n.icon size={19} strokeWidth={active(n.href) ? 2.3 : 1.8} aria-hidden />
