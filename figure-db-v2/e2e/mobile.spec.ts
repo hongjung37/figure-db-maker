@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { getCabinet, makeCabinet, makeFigure, spilled } from './helpers';
 
-const PAGES = ['/', '/collection', '/scan', '/planner', '/share', '/transfer?tab=export', '/transfer?tab=import', '/transfer?tab=backup', '/transfer?tab=connect', '/transfer?tab=sample'];
+const PAGES = ['/', '/collection', '/stats', '/scan', '/planner', '/share', '/transfer?tab=export', '/transfer?tab=import', '/transfer?tab=backup', '/transfer?tab=connect', '/transfer?tab=sample'];
 
 for (const theme of ['light', 'dark'] as const)
   test(`390px에서 옆으로 넘치지 않는다 (${theme})`, async ({ page }) => {

@@ -1,6 +1,6 @@
 'use client';
 import { clsx } from 'clsx';
-import { CornerDownLeft, Plus, Search, SunMoon, Upload, type LucideIcon } from 'lucide-react';
+import { CornerDownLeft, Plus, ScanSearch, Search, SunMoon, Upload, type LucideIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useFigures, useScenes } from '@/client/data';
@@ -37,7 +37,7 @@ function Body({ close }: { close: () => void }) {
       ...NAV.map((n) => ({ id: n.href, group: '이동', label: n.label, icon: n.icon, run: go(n.href), words: [n.label] })),
       { id: 'import', group: '할 일', label: 'CSV · JSON 가져오기', icon: Upload, run: go('/transfer?tab=import'), words: ['가져오기', 'csv', 'json', 'import'] },
       { id: 'theme', group: '할 일', label: '밝은 화면 / 어두운 화면 바꾸기', icon: SunMoon, run: toggleTheme, words: ['테마', '다크', '라이트', '어두운 화면', '밝은 화면'] },
-      ...scenes.map((s) => ({ id: s.id, group: '진열장 사진', label: s.title, icon: NAV[2].icon, run: go(`/scan/${s.id}`), words: [s.title] })),
+      ...scenes.map((s) => ({ id: s.id, group: '진열장 사진', label: s.title, icon: ScanSearch, run: go(`/scan/${s.id}`), words: [s.title] })),
     ];
     const fig = (f: FigureView): Item => ({ id: f.id, group: '피규어', label: displayName(f), sub: [f.name, f.series].filter((s) => s && s !== displayName(f)).join(', '), figure: f, run: () => openFigure(f.id) });
     if (!q.trim()) return [...actions.filter((a) => a.group !== '진열장 사진'), ...figures.slice(0, 5).map(fig)];
