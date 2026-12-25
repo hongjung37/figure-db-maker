@@ -56,6 +56,39 @@ describe('중복 감지', () => {
     expect(compareFigures({ ...a, scale: '1/7' }, { ...a, scale: '1/8' })).toBeNull();
   });
   it('같은 캐릭터의 다른 제품은 중복이 아니다', () => expect(compareFigures(fig({ name: '세레나 유리정원의 마녀 Ver.', character: '세레나' }), fig({ name: '세레나 겨울 온실 Ver.', character: '세레나' }))).toBeNull());
+  it('연도, 버전, 번호, 넨돌이 다르면 이름이 비슷해도 다른 제품이다', () => {
+    const levels = (x: string, y: string) => {
+      const [p, q] = [fig({ name: x, character: '하루' }), fig({ name: y, character: '하루' })];
+      // 이름이 덜 닮아서 빠진 것이면 이 테스트가 뜻이 없다
+      expect(similarity(x, y), `${x} / ${y}`).toBeGreaterThanOrEqual(0.6);
+      return [compareFigures(p, q)?.level, compareFigures(q, p)?.level];
+    };
+    for (const [x, y] of [
+      ['눈꽃하루2016 경품', '눈꽃하루 2012 경품'],
+      ['눈꽃하루 ２０１６', '눈꽃하루 2012'],
+      ['꼬마콩 하루', '꼬마콩 하루 2.0'],
+      ['꼬마콩 하루 Ver.2', '꼬마콩 하루 Ver.3'],
+      ['꼬마콩 하루', '꼬마콩 하루 넨돌'],
+      ['넨도로이드 하루', '넨도로이드 돌 하루'],
+      ['Nendoroid Haru', 'Nendoroid Doll Haru'],
+      ['넨도로이드 061 눈꽃하루', '넨도로이드 725 눈꽃하루'],
+      ['꼬마콩 하루 5주년', '꼬마콩 하루 10주년'],
+    ]) expect(levels(x, y), `${x} / ${y}`).toEqual([undefined, undefined]);
+    // 한쪽에만 적힌 연도와 번호, 스케일·수량·크기는 다른 제품이라는 근거가 아니다
+    for (const [x, y] of [
+      ['꼬마콩 눈꽃하루', '꼬마콩 눈꽃하루 2016'],
+      ['꼬마콩 눈꽃하루', '꼬마콩 725 눈꽃하루'],
+      ['꼬마콩 061 눈꽃하루', '꼬마콩 61 눈꽃하루'],
+      ['꼬마콩 눈꽃하루 2.0', '꼬마콩 눈꽃하루 Ver.2'],
+      ['꼬마콩 하루 1.0', '꼬마콩 하루 피규어'],
+      ['눈꽃하루 2016 1/7', '눈꽃하루 2016 1/8'],
+      ['꼬마콩 하루 (2체)', '꼬마콩 하루 (3체)'],
+      ['꼬마콩 눈꽃하루 20cm', '꼬마콩 눈꽃하루 21.5cm'],
+      ['넨도로이드 하루 돌격', '넨도로이드 하루 돌진'],
+      ['넨도로이드 돌격 하루', '넨도로이드 하루'],
+    ]) expect(levels(x, y), `${x} / ${y}`).toEqual(['likely', 'likely']);
+    expect(compareFigures(fig({ name: '꼬마콩 하루 2.0' }), fig({ name: '꼬마콩 하루 2.0' }))?.level).toBe('same');
+  });
   it('판매한 것과 의도한 중복은 뺀다', () => {
     const b = { ...a, id: 'b' };
     expect(findDuplicates([a, b])).toHaveLength(1);

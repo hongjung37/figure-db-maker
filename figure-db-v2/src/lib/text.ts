@@ -1,9 +1,14 @@
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 
+/** 소문자, 전각→반각. 띄어쓰기와 기호는 남긴다 */
+export function fold(s: string): string {
+  // NFKC는 초성 낱자(ㄱ)를 다른 코드로 바꿔 버려 쓰지 않는다
+  return s.normalize('NFC').replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).toLowerCase();
+}
+
 /** 비교용 정규화: 공백·기호 제거, 소문자, 전각→반각 */
 export function norm(s: string): string {
-  // NFKC는 초성 낱자(ㄱ)를 다른 코드로 바꿔 버려 쓰지 않는다
-  return s.normalize('NFC').replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).toLowerCase().replace(/[\s\-_:;!?.,·~'"“”‘’()[\]/\\&+#]+/g, '');
+  return fold(s).replace(/[\s\-_:;!?.,·~'"“”‘’()[\]/\\&+#]+/g, '');
 }
 
 export function chosung(s: string): string {

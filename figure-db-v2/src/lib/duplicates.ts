@@ -1,5 +1,5 @@
 import type { Figure } from './domain';
-import { norm as rawNorm, similarity } from './text';
+import { fold, norm as rawNorm, similarity } from './text';
 
 /** 수천 개를 서로 견줄 때 같은 글자를 되풀이해 다듬지 않도록 기억해 둔다 */
 const memo = new Map<string, string>();
@@ -18,6 +18,37 @@ export interface DupHit {
   reason: string;
 }
 
+/** 번호로 읽으면 안 되는 숫자: 스케일(1/7), 크기(20cm), 수량(2체) */
+const NOT_NUMBER = /1\s*\/\s*\d+|\d+(?:\.\d+)?\s*(?:cm|mm|센티|체|개|종|세트|pcs)/g;
+/** 2.0, Ver.2, V3. 날짜(2026.12)는 잡지 않는다 */
+const VERSION = /(?<![a-z])v(?:er)?\.?\s*(\d{1,2}(?:\.\d)?)(?!\.?\d)|(?<![\d.])(\d{1,2}\.\d)(?![\d.])/;
+const DOLL = /넨돌|넨도로이드\s*돌(?![가-힣])|nendoroid\s*doll|ねんどろいど\s*どーる/;
+const YEAR = /^(?:19[89]|20[0-4])\d$/;
+
+/** 제품명에 적힌 판 구별 */
+function edition(name: string) {
+  const s = fold(name).replace(NOT_NUMBER, ' ');
+  const v = VERSION.exec(s);
+  const numbers = s.replace(VERSION, ' ').match(/\d+/g) ?? [];
+  return {
+    doll: DOLL.test(s),
+    version: v ? Number(v[1] ?? v[2]) : 1,
+    years: numbers.filter((x) => YEAR.test(x)).map(Number),
+    others: numbers.filter((x) => !YEAR.test(x)).map(Number),
+  };
+}
+
+/**
+ * 이름은 비슷해도 판이 다른 제품인지 본다.
+ * 버전과 넨돌은 적지 않은 쪽이 기본판이고, 연도와 번호는 빠뜨리고 적는 일이 흔해 둘 다 있을 때만 견준다.
+ */
+function otherEdition(a: string, b: string): boolean {
+  const x = edition(a);
+  const y = edition(b);
+  const apart = (p: number[], q: number[]) => p.length > 0 && q.length > 0 && !p.some((n) => q.includes(n));
+  return x.doll !== y.doll || x.version !== y.version || apart(x.years, y.years) || apart(x.others, y.others);
+}
+
 /** 두 항목이 같은 제품인지 판정한다. 비어 있는 칸은 반증으로 쓰지 않는다. */
 export function compareFigures(a: DupInput, b: DupInput): DupHit | null {
   const conflict = (x: string, y: string) => !!norm(x) && !!norm(y) && norm(x) !== norm(y);
@@ -26,9 +57,8 @@ export function compareFigures(a: DupInput, b: DupInput): DupHit | null {
   if (conflict(a.character, b.character)) return null;
   const sameChar = !!norm(a.character) && norm(a.character) === norm(b.character) && !conflict(a.series, b.series);
   const sim = similarity(a.name, b.name);
-  if (sameChar && sim >= 0.6) return { level: 'likely', reason: '캐릭터·제조사가 같고 제품명이 비슷합니다' };
-  if (sim >= 0.88) return { level: 'likely', reason: '제품명이 거의 같습니다' };
-  return null;
+  if (sim < (sameChar ? 0.6 : 0.88) || otherEdition(a.name, b.name)) return null;
+  return { level: 'likely', reason: sameChar ? '캐릭터·제조사가 같고 제품명이 비슷합니다' : '제품명이 거의 같습니다' };
 }
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join('~');
