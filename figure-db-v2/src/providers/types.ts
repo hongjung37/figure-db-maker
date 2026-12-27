@@ -1,4 +1,5 @@
 import type { Category } from '@/lib/domain';
+import type { FigurePhotos } from '@/lib/photos';
 
 /**
  * 외부 서비스가 꽂히는 자리.
@@ -101,6 +102,27 @@ export interface IdentifyProvider {
   about: string;
   check?(): Promise<ProviderStatus>;
   identify(image: Buffer, limit: number): Promise<IdentifyHit[]>;
+}
+
+/** 사진 앱에서 읽지 못한 이유. 화면에 그대로 보여 준다 */
+export class PhotosError extends Error {}
+
+/**
+ * 내가 찍은 사진을 가진 다른 앱. 피규어의 id가 서로 같아야 한다.
+ * 읽기만 하고, 읽지 못하면 PhotosError를 던진다. 부르는 쪽은 사진 칸만 접는다.
+ */
+export interface PhotoProvider {
+  id: string;
+  name: string;
+  about: string;
+  check(): Promise<ProviderStatus>;
+  /** 그 앱에서 이 피규어의 사진을 모두 보는 주소 */
+  link(figureId: string): string;
+  /** 그 앱이 모르는 피규어면 null */
+  figure(figureId: string): Promise<FigurePhotos | null>;
+  /** 가지고 있는데 한 번도 안 찍은 피규어의 id */
+  unshot(): Promise<string[]>;
+  image(shotId: string, size: 'thumb' | 'view'): Promise<{ data: Buffer; type: string }>;
 }
 
 /** 컬렉션을 Notion 같은 외부 DB로 내보낸다 */

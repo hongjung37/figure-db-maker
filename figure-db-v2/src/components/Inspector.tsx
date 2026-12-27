@@ -9,6 +9,7 @@ import { useUi } from '@/client/ui-state';
 import { CATEGORY_LABEL, dateLabel, displayName, isGoods, PAYMENT_LABEL, won, type FigureView } from '@/lib/domain';
 import { autoPurchase } from '@/lib/purchase';
 import { Cover } from './Cover';
+import { FigurePhotos } from './FigurePhotos';
 import { Button, IconButton, Modal, SelectionMark, Stars, StatusBadge } from './ui';
 
 /** 옆에 붙일 자리가 있는 폭 */
@@ -115,6 +116,7 @@ function Detail({ figure: f }: { figure: FigureView }) {
       </header>
       <Button variant="solid" icon={PenLine} className="w-full" onClick={() => openFigure(f.id)}>고치기</Button>
       {f.note && <p className="whitespace-pre-line text-[14.5px] leading-relaxed text-ink2">{f.note}</p>}
+      <FigurePhotos figure={f} />
       <Facts rows={[
         ['작품', f.series && <Link href={`/collection?${goods ? 'tab=goods&' : ''}series=${encodeURIComponent(f.series)}`} className={link}>{f.series}</Link>],
         ['제조사', f.manufacturer],

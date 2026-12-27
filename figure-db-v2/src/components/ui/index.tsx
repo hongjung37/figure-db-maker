@@ -127,12 +127,15 @@ export function Modal({ open, onClose, title, children, kind = 'modal', width = 
     <dialog
       ref={ref}
       aria-label={title}
+      // 창 안에서 연 창의 cancel과 close도 React에서는 여기로 올라온다. 내 것만 받는다
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}
       // 크롬은 Esc를 두 번 누르면 cancel을 막아도 창을 닫는다. 아직 열려 있어야 하면 다시 띄운다.
-      onClose={() => {
+      onClose={(e) => {
+        if (e.target !== e.currentTarget) return;
         onClose();
         requestAnimationFrame(() => ref.current?.isConnected && !ref.current.open && ref.current.showModal());
       }}

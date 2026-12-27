@@ -18,6 +18,8 @@ export interface Query {
   /** 값 '-'는 미입력 */
   facets: Partial<Record<Facet, string>>;
   dup: boolean;
+  /** 한 번도 안 찍은 것만. 사진 앱을 연결했을 때 쓴다 */
+  unshot: boolean;
   sort: Sort[];
 }
 
@@ -37,6 +39,7 @@ export function parseQuery(p: URLSearchParams): Query {
     status: (p.get('status') ?? '').split(',').filter((s): s is Status => (STATUSES as readonly string[]).includes(s)),
     facets,
     dup: p.get('dup') === '1',
+    unshot: tab === 'figure' && p.get('unshot') === '1',
     sort: (p.get('sort') ?? '').split(',').flatMap((s): Sort[] => {
       const [k, d] = s.split(':');
       return SORT_KEYS.includes(k as SortKey) ? [{ key: k as SortKey, dir: d === 'desc' ? 'desc' : 'asc' }] : [];
@@ -51,6 +54,7 @@ export function stringifyQuery(q: Query): string {
   if (q.status.length) p.set('status', q.status.join(','));
   for (const f of TAB_FACETS[q.tab]) if (q.facets[f]) p.set(f, q.facets[f]!);
   if (q.dup) p.set('dup', '1');
+  if (q.unshot && q.tab === 'figure') p.set('unshot', '1');
   if (q.sort.length) p.set('sort', q.sort.map((s) => `${s.key}:${s.dir}`).join(','));
   return p.toString();
 }
@@ -96,10 +100,12 @@ export function sortFigures(list: FigureView[], sorts: Sort[]): FigureView[] {
   });
 }
 
-export function filterFigures(list: FigureView[], q: Query, dupIds?: Set<string>): FigureView[] {
+/** unshot은 사진 앱이 알려 준 목록. 아직 모르면 그 조건은 건너뛴다 */
+export function filterFigures(list: FigureView[], q: Query, dupIds?: Set<string>, unshot?: Set<string>): FigureView[] {
   return list.filter((f) => {
     if (q.status.length && !q.status.includes(f.status)) return false;
     if (q.dup && !dupIds?.has(f.id)) return false;
+    if (q.unshot && unshot && !unshot.has(f.id)) return false;
     for (const k of FACETS) {
       const want = q.facets[k];
       if (want && f[k] !== (want === '-' ? '' : want)) return false;

@@ -127,8 +127,10 @@ export const settingsInput = z.object({
   matting: providerId.optional(),
   /** 사진으로 제품 찾기. 비어 있으면 쓰지 않는다 */
   identify: providerId.optional(),
+  /** 내가 찍은 사진을 가져올 앱. 비어 있으면 쓰지 않는다 */
+  photos: providerId.optional(),
 });
-export const PROVIDER_SLOTS = ['vision', 'matting', 'identify'] as const;
+export const PROVIDER_SLOTS = ['vision', 'matting', 'identify', 'photos'] as const;
 export type ProviderSlot = (typeof PROVIDER_SLOTS)[number];
 export type Settings = Required<z.infer<typeof settingsInput>>;
-export const DEFAULT_SETTINGS: Settings = { owner: '', ignoredPairs: [], vision: '', matting: '', identify: '' };
+export const DEFAULT_SETTINGS: Settings = { owner: '', ignoredPairs: [], vision: '', matting: '', identify: '', photos: '' };

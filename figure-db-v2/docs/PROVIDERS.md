@@ -1,16 +1,17 @@
 # 실제 AI · 검색 · Notion 붙이기
 
-기본 상태의 Figure-DB는 인터넷에 아무 요청도 보내지 않습니다. 외부 서비스가 들어갈 자리는 다섯 곳이고, 모두 `src/providers/types.ts`에 인터페이스로 정의되어 있습니다.
+기본 상태의 Figure-DB는 인터넷에 아무 요청도 보내지 않습니다. 외부 서비스가 들어갈 자리는 여섯 곳이고, 모두 `src/providers/types.ts`에 인터페이스로 정의되어 있습니다.
 
 | 자리 | 인터페이스 | 기본값 | 고를 수 있는 것 | 쓰이는 곳 |
 | --- | --- | --- | --- | --- |
 | `vision` | `VisionProvider` | 로컬 윤곽 분석 (모델 없음) | Grounding DINO (v1 서버) | 사진 스캔 > 자동 탐지 |
 | `matting` | `MattingProvider` | 단색 배경 지우기 | BiRefNet (v1 서버) | 박스 > 배경 지우고 저장 |
 | `identify` | `IdentifyProvider` | 쓰지 않음 | Gemini 검색, Google Lens (v1 서버, **외부 전송·유료**) | 연결 안 한 박스 > 사진으로 제품 찾기 |
+| `photos` | `PhotoProvider` | 쓰지 않음 | 사진장 (이 컴퓨터의 다른 앱, 읽기만) | 옆 패널 > 내가 찍은 사진, 컬렉션 > 안 찍음 |
 | `search` | `ProductSearchProvider` | 지어낸 제품 24개 카탈로그 | | 피규어 추가 > 제품 찾기 |
 | `sync` | `SyncProvider` | Notion 형식 파일 (전송 없음) | | 데이터 > 내보내기 > Notion |
 
-위의 셋은 **데이터 > 연동**에서 고릅니다. 아래 둘은 코드에서 바꿉니다.
+위의 넷은 **데이터 > 연동**에서 고릅니다. 아래 둘은 코드에서 바꿉니다.
 
 1. `src/providers/remote/` 아래에 인터페이스를 구현한 파일을 만든다.
 2. `src/providers/index.ts`에서 해당 줄만 바꾼다.
@@ -42,6 +43,8 @@ npm start
 - 사진을 보내기 전에 그 주소에 있는 것이 정말 Figure-DB v1이고 필요한 API가 있는지 확인합니다. 꺼져 있거나, 다른 프로그램이거나, 예전 버전이면 보내지 않고 이유를 알립니다.
 - 탐지와 배경 지우기는 실패하면 **이유를 알리고 로컬 방식으로 대신 합니다**(`src/server/detect.ts`, `src/server/cutout.ts`). 고른 설정은 바꾸지 않으므로 다음에는 v1을 다시 시도합니다.
 - v1에는 아무것도 저장되지 않습니다.
+
+사진장은 v1과 별개입니다. 다른 포트에서 돌리면 `FIGURE_DB_SAJINJANG_URL`로 알려 주세요. `127.0.0.1`과 `localhost`만 받습니다.
 
 ### 탐지: Grounding DINO
 

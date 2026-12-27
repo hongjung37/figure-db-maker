@@ -361,7 +361,7 @@ describe('정렬과 거르기', () => {
     expect(q.sort).toEqual([{ key: 'price', dir: 'desc' }]);
     expect(parseQuery(new URLSearchParams(stringifyQuery(q)))).toEqual(q);
   });
-  it('미입력으로 거르기', () => expect(filterFigures([a, b, c], { tab: 'figure', q: '', status: [], facets: { scale: '-' }, dup: false, sort: [] })).toEqual([c]));
+  it('미입력으로 거르기', () => expect(filterFigures([a, b, c], { tab: 'figure', q: '', status: [], facets: { scale: '-' }, dup: false, unshot: false, sort: [] })).toEqual([c]));
   it('굿즈 탭은 종류로 거르고 스케일로는 거르지 않는다', () => {
     const q = parseQuery(new URLSearchParams('tab=goods&subtype=키링&scale=1/7&sort=quantity:desc'));
     expect(q).toMatchObject({ tab: 'goods', facets: { subtype: '키링' }, sort: [{ key: 'quantity', dir: 'desc' }] });
