@@ -1,14 +1,18 @@
-import { displayName, STATUSES, type FigureView, type Status } from './domain';
+import { displayName, SELECTIONS, STATUSES, type FigureView, type Status } from './domain';
 import { searchScore } from './text';
 
-export const FACETS = ['series', 'manufacturer', 'category', 'scale', 'shop'] as const;
+export const FACETS = ['series', 'subtype', 'manufacturer', 'category', 'scale', 'shop', 'selection'] as const;
 export type Facet = (typeof FACETS)[number];
-export type SortKey = 'createdAt' | 'character' | 'name' | 'series' | 'manufacturer' | 'scale' | 'status' | 'price' | 'estimate' | 'purchaseDate' | 'releaseDate' | 'shop' | 'rating' | 'height' | 'hasBox';
+/** 탭마다 고를 수 있는 것 */
+export const TAB_FACETS: Record<Tab, Facet[]> = { figure: ['series', 'manufacturer', 'category', 'scale', 'shop', 'selection'], goods: ['series', 'subtype', 'manufacturer', 'shop', 'selection'] };
+export type Tab = 'figure' | 'goods';
+export type SortKey = 'createdAt' | 'character' | 'name' | 'series' | 'manufacturer' | 'subtype' | 'scale' | 'status' | 'quantity' | 'price' | 'estimate' | 'purchaseDate' | 'releaseDate' | 'shop' | 'rating' | 'height' | 'hasBox' | 'selection';
 export interface Sort {
   key: SortKey;
   dir: 'asc' | 'desc';
 }
 export interface Query {
+  tab: Tab;
   q: string;
   status: Status[];
   /** 값 '-'는 미입력 */
@@ -17,15 +21,18 @@ export interface Query {
   sort: Sort[];
 }
 
-const SORT_KEYS: SortKey[] = ['createdAt', 'character', 'name', 'series', 'manufacturer', 'scale', 'status', 'price', 'estimate', 'purchaseDate', 'releaseDate', 'shop', 'rating', 'height', 'hasBox'];
+const SORT_KEYS: SortKey[] = ['createdAt', 'character', 'name', 'series', 'manufacturer', 'subtype', 'scale', 'status', 'quantity', 'price', 'estimate', 'purchaseDate', 'releaseDate', 'shop', 'rating', 'height', 'hasBox', 'selection'];
 
 export function parseQuery(p: URLSearchParams): Query {
   const facets: Query['facets'] = {};
-  for (const f of FACETS) {
+  // 분류를 굿즈로 거르던 예전 주소는 굿즈 탭으로 연다
+  const tab: Tab = p.get('tab') === 'goods' || p.get('category') === 'goods' ? 'goods' : 'figure';
+  for (const f of TAB_FACETS[tab]) {
     const v = p.get(f);
     if (v) facets[f] = v;
   }
   return {
+    tab,
     q: p.get('q') ?? '',
     status: (p.get('status') ?? '').split(',').filter((s): s is Status => (STATUSES as readonly string[]).includes(s)),
     facets,
@@ -39,9 +46,10 @@ export function parseQuery(p: URLSearchParams): Query {
 
 export function stringifyQuery(q: Query): string {
   const p = new URLSearchParams();
+  if (q.tab === 'goods') p.set('tab', 'goods');
   if (q.q) p.set('q', q.q);
   if (q.status.length) p.set('status', q.status.join(','));
-  for (const f of FACETS) if (q.facets[f]) p.set(f, q.facets[f]!);
+  for (const f of TAB_FACETS[q.tab]) if (q.facets[f]) p.set(f, q.facets[f]!);
   if (q.dup) p.set('dup', '1');
   if (q.sort.length) p.set('sort', q.sort.map((s) => `${s.key}:${s.dir}`).join(','));
   return p.toString();
@@ -61,6 +69,9 @@ function valueOf(f: FigureView, k: SortKey): string | number | null {
       return scaleValue(f.scale);
     case 'status':
       return STATUSES.indexOf(f.status);
+    case 'selection':
+      // 필요, 고민, 불필요 차례. 그 밖의 말은 뒤에 둔다
+      return !f.selection ? null : SELECTIONS.includes(f.selection) ? SELECTIONS.indexOf(f.selection) : SELECTIONS.length;
     case 'hasBox':
       return f.hasBox == null ? null : Number(f.hasBox);
     default:

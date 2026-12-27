@@ -5,10 +5,12 @@ import { autoPurchase } from '@/lib/purchase';
 import { ART, renderArt } from '@/lib/art';
 import { rows as backupRows } from '@/lib/backup';
 import { CATALOG } from '@/lib/catalog';
-import { addMonths, sceneTitle, type Figure, type FigureView, type Payment, type Placement } from '@/lib/domain';
+import { assignCovers } from '@/lib/cover';
+import { addMonths, displayName, sceneTitle, type Figure, type FigureView, type Payment, type Placement } from '@/lib/domain';
 import { compareFigures, findDuplicates, pairKey } from '@/lib/duplicates';
 import { cropArea, mergeDetections, moveRect, pinchView, rectFrom, resizeRect, zoomAt } from '@/lib/geometry';
 import { autoMap, interpretRows, isLegacyCsv, LEGACY_HEADERS, parseCategory, parseCsv, parseDate, parseJson, parseMoney, parseStatus, photoColumn, toCsv, toJson, toLegacyCsv, toMarkdown, decodeText } from '@/lib/io';
+import { byKind, heapOf, kindsOf } from '@/lib/goods';
 import { arrange, checkPlacements, dimsOf, efficiency, liftOf, snap, type Dims } from '@/lib/planner';
 import { filterFigures, parseQuery, sortFigures, stringifyQuery, toggleSort } from '@/lib/query';
 import { clip, layoutRows, showcaseSvg, xml, type ShowItem } from '@/lib/showcase';
@@ -16,11 +18,12 @@ import { computeStats, monthlyTimeline } from '@/lib/stats';
 import { chosung, josa, searchScore, similarity } from '@/lib/text';
 import { figureCreate, figureSnapshot, isRealDate } from '@/lib/validate';
 import { detectContours, floodMatte } from '@/lib/vision/contour';
+import { toPublic } from '@/server/shares';
 import { boughtIn, groupBy, lifetime, yearTable } from '@/lib/yearly';
 
 let n = 0;
 const fig = (p: Partial<FigureView> = {}): FigureView => ({
-  id: `f${++n}`, name: '이름', character: '', series: '', manufacturer: '', category: 'scale', subtype: '', scale: '', genre: '', status: 'owned', height: 20, width: 10, depth: 10, shop: '', purchaseDate: null, releaseDate: null,
+  id: `f${++n}`, name: '이름', character: '', series: '', manufacturer: '', category: 'scale', subtype: '', scale: '', genre: '', status: 'owned', height: 20, width: 10, depth: 10, shop: '', purchaseDate: null, releaseDate: null, quantity: 1,
   price: null, estimate: null, soldPrice: null, soldDate: null, hasBox: null, rating: null, note: '', refUrl: '', location: '', selection: '', art: null, image: null, imageW: null, imageH: null, isSample: false, createdAt: '', updatedAt: '', payments: [], placement: null, box: null, ...p,
 });
 
@@ -358,7 +361,82 @@ describe('정렬과 거르기', () => {
     expect(q.sort).toEqual([{ key: 'price', dir: 'desc' }]);
     expect(parseQuery(new URLSearchParams(stringifyQuery(q)))).toEqual(q);
   });
-  it('미입력으로 거르기', () => expect(filterFigures([a, b, c], { q: '', status: [], facets: { scale: '-' }, dup: false, sort: [] })).toEqual([c]));
+  it('미입력으로 거르기', () => expect(filterFigures([a, b, c], { tab: 'figure', q: '', status: [], facets: { scale: '-' }, dup: false, sort: [] })).toEqual([c]));
+  it('굿즈 탭은 종류로 거르고 스케일로는 거르지 않는다', () => {
+    const q = parseQuery(new URLSearchParams('tab=goods&subtype=키링&scale=1/7&sort=quantity:desc'));
+    expect(q).toMatchObject({ tab: 'goods', facets: { subtype: '키링' }, sort: [{ key: 'quantity', dir: 'desc' }] });
+    expect(q.facets.scale).toBeUndefined();
+    expect(parseQuery(new URLSearchParams(stringifyQuery(q)))).toEqual(q);
+    expect(stringifyQuery({ ...q, tab: 'figure' })).not.toContain('subtype');
+  });
+  it('필요 여부로 거르고, 필요·고민·불필요 차례로 세운다', () => {
+    const [no, want, blank, odd, maybe] = ['불필요', '필요', '', '보류', '고민'].map((selection) => fig({ selection }));
+    const all = [no, want, blank, odd, maybe];
+    expect(sortFigures(all, [{ key: 'selection', dir: 'asc' }])).toEqual([want, maybe, no, odd, blank]);
+    expect(sortFigures(all, [{ key: 'selection', dir: 'desc' }]).at(-1)).toBe(blank);
+    for (const tab of ['figure', 'goods']) {
+      const q = parseQuery(new URLSearchParams(`tab=${tab}&selection=불필요`));
+      expect(filterFigures(all, q)).toEqual([no]);
+      expect(parseQuery(new URLSearchParams(stringifyQuery(q)))).toEqual(q);
+    }
+    expect(filterFigures(all, parseQuery(new URLSearchParams('selection=-')))).toEqual([blank]);
+  });
+  it('분류를 굿즈로 거르던 주소는 굿즈 탭으로 연다', () => expect(parseQuery(new URLSearchParams('status=owned&category=goods'))).toMatchObject({ tab: 'goods', status: ['owned'], facets: {} }));
+});
+
+describe('굿즈', () => {
+  const g = (name: string, subtype: string, p: Partial<FigureView> = {}) => fig({ name, subtype, category: 'goods', ...p });
+  it('종류끼리 정해 둔 차례로 모으고, 모르는 종류는 기타 앞에, 적지 않은 것은 맨 뒤에 둔다', () => {
+    const list = [g('가', ''), g('나', '기타'), g('다', '손거울'), g('라', '책'), g('마', '키링'), g('바', '책'), g('사', '키링')];
+    expect(byKind(list).map((f) => f.name)).toEqual(['마', '사', '라', '바', '다', '나', '가']);
+  });
+  it('줄 수와 수량을 따로 센다', () => {
+    const list = [g('만화', '책', { quantity: 19, price: 110_000 }), g('소설', '책', { quantity: 1, price: null }), g('곰', '키링', { price: 6_000 })];
+    expect([...kindsOf(list)]).toEqual([['키링', { rows: 1, quantity: 1, price: 6_000 }], ['책', { rows: 2, quantity: 20, price: 110_000 }]]);
+    expect(heapOf(list)).toEqual({ rows: 3, quantity: 21, price: 116_000 });
+  });
+  it('이름은 캐릭터보다 앞세운다', () => expect([displayName(g('각청 키링', '키링', { character: '각청' })), displayName(fig({ name: '제품', character: '각청' }))]).toEqual(['각청 키링', '각청']));
+  it('이름과 종류가 모두 같을 때만 중복이다', () => {
+    const bomb = g('통통폭탄', '누이', { character: '클레' });
+    expect(compareFigures(bomb, g('통통폭탄', '누이'))?.level).toBe('same');
+    expect(compareFigures(bomb, g('통통폭탄', '기타'))).toBeNull();
+    expect(compareFigures(g('코마리 OP', '음악 앨범', { character: '코마리' }), g('코마리 ED', '음악 앨범', { character: '코마리' }))).toBeNull();
+  });
+  it('수량을 읽고, 읽지 못하면 비워 두어 1개가 되게 한다', () => {
+    const p = parseCsv('제품명,분류,수량\n만화,책,19권\n뱃지,캔뱃지,8개\n곰,키링,\n');
+    const r = interpretRows(p.rows, autoMap(p.headers));
+    expect(r.map((x) => x.data.quantity)).toEqual([undefined, 8, undefined]);
+    expect(r.map((x) => x.warnings.length)).toEqual([1, 0, 0]);
+    expect(r.every((x) => !x.errors.length)).toBe(true);
+    const back = parseCsv(toCsv([g('뱃지', '캔뱃지', { quantity: 8 })]));
+    expect(interpretRows(back.rows, autoMap(back.headers))[0].data).toMatchObject({ category: 'goods', subtype: '캔뱃지', quantity: 8 });
+  });
+  it('종류가 기타여도 대분류가 굿즈면 굿즈로 읽는다', () => {
+    const p = parseCsv(`${LEGACY_HEADERS.join(',')}\n백,인형·의류·기타,기타,애니,작품,보유,필요,2024,20000,,백,,\n조립,피규어,기타,애니,작품,보유,필요,2024,20000,,조립,,\n`);
+    const [bag, kit] = interpretRows(p.rows, autoMap(p.headers)).map((r) => r.data);
+    expect(bag).toMatchObject({ category: 'goods', subtype: '기타' });
+    expect(kit.category).toBe('etc');
+  });
+  it('산 개수와 한 개 평균은 수량으로 센다', () => {
+    const list = [g('만화', '책', { quantity: 19, price: 95_000, purchaseDate: '2023-01-01' }), g('곰', '키링', { price: 5_000, purchaseDate: '2023-01-01' }), g('덤', '키링', { quantity: 3, purchaseDate: '2023-01-01' })];
+    expect(yearTable(list, 2023)).toMatchObject([{ year: 2023, paid: 100_000, count: 23, avg: 5_000 }]);
+    expect(groupBy(list, 'all', 'subtype', 'count').map((r) => [r.label, r.count])).toEqual([['책', 19], ['키링', 4]]);
+    // 가격대는 한 개 값으로 나눈다
+    expect(groupBy(list, 'all', 'band', 'count').map((r) => [r.label, r.count])).toEqual([['3만원 미만', 20], ['미입력', 3]]);
+  });
+  it('굿즈를 더해도 피규어 작품의 재킷 색은 그대로다', () => {
+    const own = ['가', '나', '다'];
+    const before = assignCovers(own);
+    const after = assignCovers(own, ['가', 'ㄱ', '가나', '']);
+    for (const s of own) expect(after.get(s)).toBe(before.get(s));
+    expect([after.has('가나'), after.has('')]).toEqual([true, false]);
+  });
+  it('공유 화면에는 진열장에 놓은 것만, 진열장을 보여 줄 때 나간다', () => {
+    const placed = g('스탠드', '아크릴', { placement: { cabinetId: 'c', tierId: 't', x: 0, z: 0 } });
+    const list = [fig({ name: '피규어' }), g('키링', '키링'), placed];
+    const names = (showCabinets: boolean) => toPublic(list, { hidePrices: false, statuses: ['owned'], showCabinets }).map((f) => f.name);
+    expect([names(true), names(false)]).toEqual([['피규어', '스탠드'], ['피규어']]);
+  });
 });
 
 describe('박스 편집', () => {

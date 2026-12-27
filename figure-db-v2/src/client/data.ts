@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { assignCovers } from '@/lib/cover';
-import type { Cabinet, FigureView, Scene, SceneSummary } from '@/lib/domain';
+import { displayName, isGoods, type Cabinet, type FigureView, type Scene, type SceneSummary } from '@/lib/domain';
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/validate';
 import { api, errorText } from './api';
 import { flushSaves, savesSettled } from './autosave';
@@ -24,7 +24,7 @@ export const useFigures = () => useQuery({ queryKey: ['figures'], queryFn: SHARE
 /** 작품마다 정해진 재킷 색 */
 export function useTones(): (series: string) => number {
   const figures = useFigures();
-  const map = useMemo(() => assignCovers(figures.map((f) => f.series)), [figures]);
+  const map = useMemo(() => assignCovers(figures.filter((f) => !isGoods(f)).map((f) => f.series), figures.map((f) => f.series)), [figures]);
   return (s) => map.get(s) ?? 0;
 }
 export const useCabinets = () => useQuery({ queryKey: ['cabinets'], queryFn: SHARED.cabinets }).data ?? [];
@@ -87,7 +87,7 @@ export function useDeleteFigures() {
     try {
       const { removed } = await api<{ removed: FigureView[] }>('/api/figures/bulk', { method: 'POST', json: { ids, delete: true } });
       await refresh();
-      toast(removed.length === 1 ? `${removed[0].character || removed[0].name} 삭제됨` : `${removed.length}개 삭제됨`, {
+      toast(removed.length === 1 ? `${displayName(removed[0])} 삭제됨` : `${removed.length}개 삭제됨`, {
         action: {
           label: '되돌리기',
           run: async () => {

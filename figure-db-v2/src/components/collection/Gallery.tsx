@@ -9,7 +9,7 @@ import { Cover } from '../Cover';
 import { FigureArt } from '../FigureArt';
 import { Turns } from '../ui';
 
-export type Item = Pick<FigureView, 'id' | 'name' | 'character' | 'series' | 'manufacturer' | 'category' | 'status' | 'price' | 'art' | 'image' | 'imageW' | 'imageH' | 'height' | 'width' | 'depth'> & Partial<Pick<FigureView, 'purchaseDate' | 'scale'>>;
+export type Item = Pick<FigureView, 'id' | 'name' | 'character' | 'series' | 'manufacturer' | 'category' | 'status' | 'price' | 'art' | 'image' | 'imageW' | 'imageH' | 'height' | 'width' | 'depth'> & Partial<Pick<FigureView, 'purchaseDate' | 'scale' | 'subtype' | 'quantity'>>;
 type Tone = (series: string) => number;
 type Views = { list: Item[]; tone: Tone; dupIds?: Set<string>; picked?: string; onOpen: (id: string) => void };
 
@@ -34,7 +34,7 @@ function CoverButton({ figure: f, tone, dup, on, onOpen, caption }: { figure: It
         {mark && <span className="absolute bottom-0 right-0 bg-[rgb(6_14_25/.82)] px-2 py-0.5 text-[12px] font-semibold text-white">{mark}</span>}
       </span>
       <span className="mt-2.5 block truncate text-[15.5px] font-bold leading-snug tracking-[-0.02em] wide:text-[17px]">{name}</span>
-      <span className="block truncate text-[13px] text-ink2">{caption ?? (f.name !== name ? f.name : f.manufacturer || f.series)}</span>
+      <span className="block truncate text-[13px] text-ink2">{caption ?? (f.category === 'goods' ? [f.subtype, (f.quantity ?? 1) > 1 && `${f.quantity}개`].filter(Boolean).join(', ') || f.series : f.name !== name ? f.name : f.manufacturer || f.series)}</span>
     </button>
   );
 }

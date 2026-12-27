@@ -20,6 +20,8 @@ export const figures = sqliteTable(
     shop: text('shop').notNull().default(''),
     purchaseDate: text('purchase_date'),
     releaseDate: text('release_date'),
+    /** 한 줄로 묶어 적은 개수. 구매가는 이 수량을 모두 합친 값이다 */
+    quantity: integer('quantity').notNull().default(1),
     price: integer('price'),
     estimate: integer('estimate'),
     soldPrice: integer('sold_price'),

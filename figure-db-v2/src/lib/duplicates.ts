@@ -12,7 +12,7 @@ function norm(s: string): string {
   return v;
 }
 
-export type DupInput = Pick<Figure, 'id' | 'name' | 'character' | 'series' | 'manufacturer' | 'scale' | 'category' | 'status'>;
+export type DupInput = Pick<Figure, 'id' | 'name' | 'character' | 'series' | 'manufacturer' | 'scale' | 'category' | 'status'> & Partial<Pick<Figure, 'subtype'>>;
 export interface DupHit {
   level: 'same' | 'likely';
   reason: string;
@@ -53,6 +53,8 @@ function otherEdition(a: string, b: string): boolean {
 export function compareFigures(a: DupInput, b: DupInput): DupHit | null {
   const conflict = (x: string, y: string) => !!norm(x) && !!norm(y) && norm(x) !== norm(y);
   if (a.category !== b.category || conflict(a.scale, b.scale) || conflict(a.manufacturer, b.manufacturer)) return null;
+  // 굿즈는 '코마리 OP', '코마리 ED'처럼 이름이 짧아 비슷한 것만으로는 알 수 없다. 이름과 종류가 같을 때만 본다
+  if (a.category === 'goods' && (conflict(a.subtype ?? '', b.subtype ?? '') || norm(a.name) !== norm(b.name))) return null;
   if (norm(a.name) && norm(a.name) === norm(b.name)) return { level: 'same', reason: '제품명이 같습니다' };
   if (conflict(a.character, b.character)) return null;
   const sameChar = !!norm(a.character) && norm(a.character) === norm(b.character) && !conflict(a.series, b.series);

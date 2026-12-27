@@ -1,9 +1,9 @@
 import Papa from 'papaparse';
-import { CATEGORIES, CATEGORY_LABEL, displayName, STATUS_LABEL, STATUSES, type Category, type Figure, type FigureView, type Status } from './domain';
+import { CATEGORIES, CATEGORY_LABEL, STATUS_LABEL, STATUSES, type Category, type Figure, type FigureView, type Status } from './domain';
 import { norm } from './text';
 import { figureCreate, firstIssue, isRealDate } from './validate';
 
-type FieldType = 'text' | 'money' | 'cm' | 'date' | 'status' | 'category' | 'bool' | 'rating' | 'year';
+type FieldType = 'text' | 'money' | 'cm' | 'date' | 'status' | 'category' | 'bool' | 'rating' | 'year' | 'count';
 
 export interface FieldDef {
   key: keyof Figure;
@@ -30,6 +30,7 @@ export const FIELDS: FieldDef[] = [
   { key: 'shop', label: '구매처', type: 'text', alias: ['shop', 'store', '구입처', '판매처', '쇼핑몰'] },
   { key: 'purchaseDate', label: '구매일', type: 'date', alias: ['purchasedate', 'purchase_date', '구입일', '구매날짜', '구매연도', 'purchase_year', '구매년도'] },
   { key: 'releaseDate', label: '발매일', type: 'date', alias: ['releasedate', 'release_date', '출시일', '발매월'] },
+  { key: 'quantity', label: '수량', type: 'count', alias: ['quantity', 'qty', '개수', '갯수'] },
   { key: 'price', label: '구매가', type: 'money', alias: ['price', 'purchase_price', '산 가격', '가격', '구입가', '구매가격', '금액'] },
   { key: 'estimate', label: '추정가', type: 'money', alias: ['estimate', 'market_price', '시세', '현재가', '현재 추정가'] },
   { key: 'soldPrice', label: '판매가', type: 'money', alias: ['soldprice', 'sold_price', '판 가격'] },
@@ -196,6 +197,14 @@ export function interpretRows(rows: Record<string, unknown>[], mapping: Mapping)
           data[key] = b ?? null;
           break;
         }
+        case 'count': {
+          // 비어 있으면 넣지 않는다. 저장할 때 1개가 된다
+          const n = Number(raw.replace(/[,\s]|개$/g, ''));
+          const ok = Number.isInteger(n) && n >= 1 && n <= 9999;
+          if (raw && !ok) warnings.push(`${def.label} "${raw.slice(0, 20)}" 해석 불가, 1개로 둡니다`);
+          if (raw && ok) data[key] = n;
+          break;
+        }
         case 'rating': {
           const n = Math.round(Number(raw));
           if (raw && !(n >= 1 && n <= 5)) bad();
@@ -203,6 +212,11 @@ export function interpretRows(rows: Record<string, unknown>[], mapping: Mapping)
           break;
         }
       }
+    }
+    // '기타'처럼 종류만으로는 알 수 없는 것도 대분류가 굿즈라고 하면 굿즈다
+    if (data.category === 'etc' && typeof row.대분류 === 'string' && /굿즈|서적|인형/.test(row.대분류)) {
+      data.category = 'goods';
+      data.subtype ||= '기타';
     }
     if (Array.isArray(row.payments)) data.payments = row.payments.map((p) => ({ kind: p?.kind, amount: p?.amount, dueDate: p?.dueDate ?? null, paidDate: p?.paidDate ?? null }));
     if (typeof row.art === 'string' && row.art) data.art = row.art;
@@ -283,7 +297,7 @@ export function toLegacyCsv(list: Figure[]): string {
   return csv(
     LEGACY_HEADERS,
     list.map((f) => [
-      guard(displayName(f)),
+      guard(f.character || f.name),
       legacyMajor(f),
       guard(f.subtype || LEGACY_TYPE[f.category]),
       guard(f.genre),

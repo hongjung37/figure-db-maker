@@ -1,5 +1,5 @@
 import { desc, eq } from 'drizzle-orm';
-import { uid, type Cabinet, type FigureView } from '@/lib/domain';
+import { isGoods, uid, type Cabinet, type FigureView } from '@/lib/domain';
 import type { ShareConfig } from '@/lib/validate';
 import { listCabinets } from './cabinets';
 import type { Db } from './db';
@@ -32,9 +32,10 @@ export async function createShare(db: Db, config: ShareConfig): Promise<string> 
   return id;
 }
 
-export function toPublic(list: FigureView[], config: Pick<ShareConfig, 'hidePrices' | 'statuses'>): PublicFigure[] {
+/** 굿즈는 진열장에 놓은 것만, 진열장을 함께 보여 줄 때 나간다 */
+export function toPublic(list: FigureView[], config: Pick<ShareConfig, 'hidePrices' | 'statuses' | 'showCabinets'>): PublicFigure[] {
   return list
-    .filter((f) => config.statuses.includes(f.status))
+    .filter((f) => config.statuses.includes(f.status) && (!isGoods(f) || (config.showCabinets && !!f.placement)))
     .map((f) => ({
       id: f.id, name: f.name, character: f.character, series: f.series, manufacturer: f.manufacturer, category: f.category, scale: f.scale, status: f.status,
       height: f.height, width: f.width, depth: f.depth, releaseDate: f.releaseDate, rating: f.rating, art: f.art, image: f.image, imageW: f.imageW, imageH: f.imageH,

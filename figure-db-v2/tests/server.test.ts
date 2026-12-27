@@ -84,6 +84,16 @@ describe('피규어', () => {
     expect((await get()).payments.map((p) => p.amount)).toEqual([100, 1900]);
     await deleteFigures(db, [id]);
   });
+  it('수량은 적지 않으면 1개이고, 지웠다가 되돌려도 남는다', async () => {
+    const ids = await createFigures(db, [{ name: '낱개', category: 'goods' }, { name: '묶음', category: 'goods', quantity: 8 }]);
+    const get = async () => (await Promise.all(ids.map((id) => listFigures(db, [id])))).map(([f]) => f?.quantity);
+    expect(await get()).toEqual([1, 8]);
+    const gone = await deleteFigures(db, ids);
+    expect(await get()).toEqual([undefined, undefined]);
+    await restoreFigures(db, gone);
+    expect(await get()).toEqual([1, 8]);
+    await deleteFigures(db, ids);
+  });
   it('직접 적은 구매 내역은 지우거나 바꾸지 않는다', async () => {
     const paid = { kind: 'full' as const, amount: 5000, dueDate: null, paidDate: '2026-03-01' };
     const due = { kind: 'full' as const, amount: 7000, dueDate: '2026-09-01', paidDate: null };

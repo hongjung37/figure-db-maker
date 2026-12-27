@@ -7,16 +7,18 @@ import { useFigures, useIgnoredPairs, useSettings, useTones } from '@/client/dat
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
 import { picturesFirst } from '@/lib/cover';
-import { CATEGORY_LABEL, dateLabel, STATUS_LABEL, STATUSES, won, type Category, type Status } from '@/lib/domain';
+import { CATEGORY_LABEL, dateLabel, isGoods, NO_SELECTION, SELECTIONS, STATUS_LABEL, STATUSES, won, type Category, type Status } from '@/lib/domain';
 import { findDuplicates, pairKey, type DupGroup } from '@/lib/duplicates';
-import { FACETS, filterFigures, parseQuery, sortFigures, stringifyQuery, type Facet, type Query, type SortKey } from '@/lib/query';
+import { byKind, heapOf, kindsOf } from '@/lib/goods';
+import { FACETS, filterFigures, parseQuery, sortFigures, stringifyQuery, TAB_FACETS, type Facet, type Query, type SortKey, type Tab } from '@/lib/query';
+import { josa } from '@/lib/text';
 import type { FigureView } from '@/lib/domain';
 import { Cover } from '../Cover';
 import { Button, Empty, IconButton, Segmented, StatusBadge } from '../ui';
 import { Covers, Lineup, Setlist } from './Gallery';
 import { FigureTable } from './FigureTable';
 
-const FACET_LABEL: Record<Facet, string> = { series: '작품', manufacturer: '제조사', category: '분류', scale: '스케일', shop: '구매처' };
+const FACET_LABEL: Record<Facet, string> = { series: '작품', subtype: '종류', manufacturer: '제조사', category: '분류', scale: '스케일', shop: '구매처', selection: '필요 여부' };
 const SORT_OPTIONS: { v: string; label: string }[] = [
   { v: '', label: '최근 추가순' },
   { v: 'character:asc', label: '이름순' },
@@ -28,6 +30,15 @@ const SORT_OPTIONS: { v: string; label: string }[] = [
   { v: 'height:desc', label: '키 큰 순' },
   { v: 'rating:desc', label: '평점 높은 순' },
 ];
+const GOODS_SORTS = [
+  { v: '', label: '종류별' },
+  { v: 'createdAt:desc', label: '최근 추가순' },
+  ...SORT_OPTIONS.filter((o) => /^(price|purchaseDate)/.test(o.v)),
+  { v: 'name:asc', label: '이름순' },
+  { v: 'series:asc', label: '작품별' },
+  { v: 'quantity:desc', label: '많은 순' },
+];
+const NOUN: Record<Tab, string> = { figure: '피규어', goods: '굿즈' };
 const PAGE = 120;
 
 function usePref<T extends string>(key: string, initial: T): [T, (v: T) => void] {
@@ -43,19 +54,28 @@ function usePref<T extends string>(key: string, initial: T): [T, (v: T) => void]
   return [v, (n) => { setV(n); try { localStorage.setItem(key, n); } catch { /* 이번 방문에만 적용 */ } }];
 }
 
+type View = 'gallery' | 'list' | 'table';
+
 export function Collection() {
   const params = useSearchParams();
   const path = usePathname();
-  const figures = useFigures();
+  const everything = useFigures();
   const { ignoredPairs } = useSettings();
   const { openNew, picked, pick } = useUi();
   const tone = useTones();
-  const [view, setView] = usePref<'gallery' | 'list' | 'table'>('view', 'gallery');
+  const [figureView, setFigureView] = usePref<View>('view', 'gallery');
+  const [goodsView, setGoodsView] = usePref<View>('goods-view', 'table');
   const [size, setSize] = usePref<'even' | 'real'>('gallery-size', 'even');
   const [showFacets, setShowFacets] = useState(false);
   const [limit, setLimit] = useState(PAGE);
 
   const query = useMemo(() => parseQuery(new URLSearchParams(params)), [params]);
+  const goods = query.tab === 'goods';
+  const noun = NOUN[query.tab];
+  const [view, setView] = goods ? [goodsView, setGoodsView] : [figureView, setFigureView];
+  const tabs = useMemo(() => ({ figure: everything.filter((f) => !isGoods(f)), goods: everything.filter(isGoods) }), [everything]);
+  const figures = tabs[query.tab];
+  const add = (values: Partial<FigureView> = {}) => openNew({ values: { ...values, ...(goods && { category: 'goods' as const }) } });
   const [text, setText] = useState(query.q);
   const typed = useRef(query.q);
   // 주소가 다른 곳(뒤로 가기, 대시보드 링크)에서 바뀌면 입력칸도 맞춘다
@@ -74,10 +94,23 @@ export function Collection() {
   const groups = useMemo(() => findDuplicates(figures, new Set(ignoredPairs)), [figures, ignoredPairs]);
   const dupIds = useMemo(() => new Set(groups.flatMap((g) => g.items.map((f) => f.id))), [groups]);
   const q = useDeferredValue(text);
-  const list = useMemo(() => sortFigures(filterFigures(figures, { ...query, q }, dupIds), query.sort), [figures, query, q, dupIds]);
+  const list = useMemo(() => {
+    const found = filterFigures(figures, { ...query, q }, dupIds);
+    // 굿즈는 순서를 고르지 않으면 종류끼리 모아 둔다
+    return goods && !query.sort.length ? byKind(found) : sortFigures(found, query.sort);
+  }, [figures, goods, query, q, dupIds]);
+  const heap = useMemo(() => heapOf(list), [list]);
+  const kinds = useMemo(() => kindsOf(goods ? list : []), [goods, list]);
+  const chips = useMemo(() => (goods ? kindsOf(filterFigures(figures, { ...query, q, facets: { ...query.facets, subtype: undefined } }, dupIds)) : new Map<string, never>()), [goods, figures, query, q, dupIds]);
   const counts = useMemo(() => {
     const base = filterFigures(figures, { ...query, q, status: [] }, dupIds);
     return Object.fromEntries(STATUSES.map((s) => [s, base.filter((f) => f.status === s).length])) as Record<Status, number>;
+  }, [figures, query, q, dupIds]);
+  /** 필요 여부를 하나라도 적었을 때만 단추를 보여 준다 */
+  const wants = useMemo(() => {
+    if (!figures.some((f) => f.selection)) return [];
+    const base = filterFigures(figures, { ...query, q, facets: { ...query.facets, selection: undefined } }, dupIds);
+    return SELECTIONS.map((v) => ({ v, n: base.filter((f) => f.selection === v).length }));
   }, [figures, query, q, dupIds]);
   const options = useMemo(
     () => Object.fromEntries(FACETS.map((k) => {
@@ -87,14 +120,22 @@ export function Collection() {
     })) as Record<Facet, [string, number][]>,
     [figures],
   );
-  const facetName = (k: Facet, v: string) => (v === '-' || !v ? '미입력' : k === 'category' ? CATEGORY_LABEL[v as Category] : v);
-  const activeFacets = FACETS.filter((k) => query.facets[k]);
+  const facetName = (k: Facet, v: string) => (v === '-' || !v ? (k === 'selection' ? NO_SELECTION : '미입력') : k === 'category' ? CATEGORY_LABEL[v as Category] : v);
+  const facets = TAB_FACETS[query.tab];
+  const activeFacets = facets.filter((k) => query.facets[k]);
   const filtered = !!text || query.status.length > 0 || activeFacets.length > 0 || query.dup;
   const clear = () => {
     typed.current = '';
     setText('');
-    window.history.replaceState(null, '', path);
+    window.history.replaceState(null, '', goods ? `${path}?tab=goods` : path);
   };
+  /** 찾던 말은 그대로 두고, 고른 작품은 옮겨 간 탭에도 있을 때만 남긴다 */
+  const setTab = (tab: Tab) => {
+    const { series } = query.facets;
+    setQuery({ tab, status: [], dup: false, sort: [], facets: series && tabs[tab].some((f) => f.series === series) ? { series } : {} });
+    setShowFacets(false);
+  };
+  const sortOptions = goods ? GOODS_SORTS : SORT_OPTIONS;
   const sortV = query.sort.map((s) => `${s.key}:${s.dir}`).join(',');
 
   // 스크롤이 끝에 닿으면 더 그린다
@@ -107,18 +148,29 @@ export function Collection() {
     return () => io.disconnect();
   }, [limit, list.length]);
 
-  if (!figures.length)
+  if (!everything.length && !goods)
     return <Empty title="아직 피규어가 없습니다" action={<Button variant="solid" icon={Plus} onClick={() => openNew()}>첫 피규어 추가</Button>}>추가한 피규어가 여기에 재킷으로 한 장씩 꽂힙니다.</Empty>;
 
   const shown = list.slice(0, limit);
   const open = (id: string) => pick(id, list.map((f) => f.id));
   // 작품 하나만 보고 있으면 그 작품의 앨범처럼 머리글을 단다
   const album = query.facets.series && query.facets.series !== '-' ? figures.filter((f) => f.series === query.facets.series) : [];
+  const head = album.length > 0 && !query.dup;
   return (
     <div>
-      {album.length > 0 && !query.dup ? <AlbumHead items={album} tone={tone(album[0].series)} /> : <h1 className="text-[32px] font-extrabold">컬렉션</h1>}
+      <div className={clsx('flex flex-wrap items-center gap-x-6 gap-y-3', head && 'mb-6')}>
+        {!head && <h1 className="text-[32px] font-extrabold">컬렉션</h1>}
+        <Segmented label="무엇을 볼지" value={query.tab} onChange={setTab} options={(['figure', 'goods'] as const).map((t) => ({ value: t, label: `${NOUN[t]} ${tabs[t].length}` }))} />
+        {goods && <Button icon={Plus} className="ml-auto" onClick={() => add()}>굿즈 추가</Button>}
+      </div>
+      {head && <AlbumHead items={album} tone={tone(album[0].series)} />}
+      {!figures.length ? (
+        <Empty title={`아직 ${josa(noun, '이/가')} 없습니다`} action={<Button variant="solid" icon={Plus} onClick={() => add()}>첫 {noun} 추가</Button>}>{goods ? '키링, 아크릴, 책처럼 진열장 밖에 두는 것을 종류별로 적어 둡니다.' : '추가한 피규어가 여기에 재킷으로 한 장씩 꽂힙니다.'}</Empty>
+      ) : (
+      <>
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div role="group" aria-label="상태로 거르기" className="-ml-3 mr-auto flex flex-wrap gap-x-1">
+        <div className="-ml-3 mr-auto flex flex-wrap gap-x-5">
+        <div role="group" aria-label="상태로 거르기" className="flex flex-wrap gap-x-1">
           {STATUSES.map((s) => {
             const on = query.status.includes(s);
             return (
@@ -128,8 +180,34 @@ export function Collection() {
             );
           })}
         </div>
+        {wants.length > 0 && (
+          <div role="group" aria-label="필요 여부로 거르기" className="flex flex-wrap gap-x-1">
+            {wants.map(({ v, n }) => {
+              const on = query.facets.selection === v;
+              return (
+                <button key={v} type="button" aria-pressed={on} onClick={() => setQuery({ facets: { ...query.facets, selection: on ? undefined : v } })} className={clsx('min-h-9 rounded-ctl px-3 text-[14.5px] font-semibold transition-colors', on ? 'bg-marksoft text-accent' : 'text-ink2 hover:bg-sunk')}>
+                  {v} <span className="num font-normal">{n}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        </div>
         <Segmented label="보기 방식" value={view} onChange={setView} options={[{ value: 'gallery', label: '재킷', icon: LayoutGrid }, { value: 'list', label: '목록', icon: ListMusic }, { value: 'table', label: '표', icon: Table2 }]} />
       </div>
+
+      {goods && chips.size > 1 && (
+        <div role="group" aria-label="종류로 거르기" className="-ml-3 mt-1 flex flex-wrap gap-x-1">
+          {[...chips].map(([k, h]) => {
+            const on = query.facets.subtype === (k || '-');
+            return (
+              <button key={k} type="button" aria-pressed={on} onClick={() => setQuery({ facets: { ...query.facets, subtype: on ? undefined : k || '-' } })} className={clsx('min-h-9 rounded-ctl px-3 text-[14.5px] transition-colors', on ? 'bg-marksoft font-semibold text-accent' : 'text-ink2 hover:bg-sunk')}>
+                {k || '미입력'} <span className="num">{h.rows}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-[320px]">
@@ -141,20 +219,20 @@ export function Collection() {
         <label className="flex items-center">
           <span className="sr-only">정렬</span>
           <ArrowDownUp size={16} className="pointer-events-none -mr-7 ml-2.5 text-ink3" aria-hidden />
-          <select className="field w-auto! pl-8!" value={SORT_OPTIONS.some((o) => o.v === sortV) ? sortV : 'custom'} onChange={(e) => setQuery({ sort: parseQuery(new URLSearchParams({ sort: e.target.value })).sort })}>
-            {SORT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-            {!SORT_OPTIONS.some((o) => o.v === sortV) && <option value="custom">직접 정한 순서</option>}
+          <select className="field w-auto! pl-8!" value={sortOptions.some((o) => o.v === sortV) ? sortV : 'custom'} onChange={(e) => setQuery({ sort: parseQuery(new URLSearchParams({ sort: e.target.value })).sort })}>
+            {sortOptions.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+            {!sortOptions.some((o) => o.v === sortV) && <option value="custom">직접 정한 순서</option>}
           </select>
         </label>
-        {view === 'gallery' && <Button icon={Ruler} aria-pressed={size === 'real'} className={size === 'real' ? 'border-mark! bg-marksoft! text-accent' : ''} onClick={() => setSize(size === 'real' ? 'even' : 'real')}>실제 키 비율</Button>}
+        {view === 'gallery' && !goods && <Button icon={Ruler} aria-pressed={size === 'real'} className={size === 'real' ? 'border-mark! bg-marksoft! text-accent' : ''} onClick={() => setSize(size === 'real' ? 'even' : 'real')}>실제 키 비율</Button>}
         {filtered && <Button variant="ghost" onClick={clear}>모두 지우기</Button>}
-        <p className="num ml-auto text-[14px] text-ink2" aria-live="polite">{list.length}개, 구매가 합 {won(list.reduce((n, f) => n + (f.price ?? 0), 0))}</p>
+        <p className="num ml-auto text-[14px] text-ink2" aria-live="polite">{heap.quantity === heap.rows ? `${heap.rows}개` : `${heap.rows}줄에 ${heap.quantity}개`}, 구매가 합 {won(heap.price)}</p>
       </div>
 
-      {/* 작품만 골랐을 때는 머리글이 그 조건을 보여 준다 */}
-      {(showFacets || activeFacets.some((k) => k !== 'series' || !album.length)) && (
+      {/* 작품만 골랐을 때는 머리글이, 종류와 필요 여부는 위의 단추가 그 조건을 보여 준다 */}
+      {(showFacets || activeFacets.some((k) => k !== 'subtype' && (k !== 'selection' || query.facets.selection === '-') && (k !== 'series' || !album.length))) && (
         <div className="mt-3 grid grid-cols-2 gap-3 border-y border-line py-4 sm:grid-cols-3 lg:grid-cols-5">
-          {FACETS.map((k) => (
+          {facets.map((k) => (
             <label key={k} className="text-[13px] font-semibold text-ink2">
               {FACET_LABEL[k]}
               <select className={clsx('field mt-1 font-normal text-ink', query.facets[k] && 'border-mark!')} value={query.facets[k] ?? ''} onChange={(e) => setQuery({ facets: { ...query.facets, [k]: e.target.value || undefined } })}>
@@ -166,21 +244,23 @@ export function Collection() {
         </div>
       )}
 
-      {query.dup ? <DupReview groups={groups} onLeave={() => setQuery({ dup: false })} /> : groups.length > 0 && !filtered && <DupHint n={groups.length} onOpen={() => setQuery({ dup: true })} />}
+      {query.dup ? <DupReview groups={groups} onLeave={() => setQuery({ dup: false })} /> : groups.length > 0 && !filtered && <DupHint n={groups.length} noun={noun} onOpen={() => setQuery({ dup: true })} />}
 
       {!query.dup && (
         <div className="mt-6">
           {list.length === 0 ? (
-            <Empty title="조건에 맞는 피규어가 없습니다" action={<><Button onClick={clear}>조건 모두 지우기</Button>{text && <Button variant="solid" icon={Plus} onClick={() => openNew({ values: { name: text } })}>{`"${text}" 추가`}</Button>}</>} />
+            <Empty title={`조건에 맞는 ${josa(noun, '이/가')} 없습니다`} action={<><Button onClick={clear}>조건 모두 지우기</Button>{text && <Button variant="solid" icon={Plus} onClick={() => add({ name: text })}>{`"${text}" 추가`}</Button>}</>} />
           ) : view === 'gallery' ? (
-            size === 'real' ? <Lineup list={shown} picked={picked?.id} onOpen={open} /> : <Covers list={shown} tone={tone} dupIds={dupIds} picked={picked?.id} onOpen={open} />
+            size === 'real' && !goods ? <Lineup list={shown} picked={picked?.id} onOpen={open} /> : <Covers list={shown} tone={tone} dupIds={dupIds} picked={picked?.id} onOpen={open} />
           ) : view === 'list' ? (
             <Setlist list={shown} tone={tone} dupIds={dupIds} picked={picked?.id} onOpen={open} grouped={query.sort[0]?.key === 'series'} />
           ) : (
-            <FigureTable list={shown} all={list} sorts={query.sort} onSort={(sort) => setQuery({ sort })} options={options} />
+            <FigureTable list={shown} all={list} sorts={query.sort} onSort={(sort) => setQuery({ sort })} options={options} tone={tone} kinds={goods && !query.sort.length ? kinds : undefined} goods={goods} />
           )}
           {limit < list.length && <div ref={more} className="py-8 text-center text-ink2">더 불러오는 중</div>}
         </div>
+      )}
+      </>
       )}
     </div>
   );
@@ -188,9 +268,9 @@ export function Collection() {
 
 export type { SortKey };
 
-const DupHint = ({ n, onOpen }: { n: number; onOpen: () => void }) => (
+const DupHint = ({ n, noun, onOpen }: { n: number; noun: string; onOpen: () => void }) => (
   <p className="mt-4 text-[14.5px] text-ink2">
-    중복으로 보이는 피규어가 {n}쌍 있습니다. <button type="button" className="font-semibold text-amber underline underline-offset-4" onClick={onOpen}>비교하기</button>
+    중복으로 보이는 {josa(noun, '이/가')} {n}쌍 있습니다. <button type="button" className="font-semibold text-amber underline underline-offset-4" onClick={onOpen}>비교하기</button>
   </p>
 );
 
@@ -208,7 +288,7 @@ function AlbumHead({ items, tone }: { items: FigureView[]; tone: number }) {
       <div className="min-w-0 flex-1 basis-[260px]">
         <p className="text-[13.5px] text-ink2">작품</p>
         <h1 className="mt-0.5 text-[clamp(28px,3.4vw,52px)] font-extrabold leading-[1.1]">{items[0].series}</h1>
-        <p className="num mt-2 text-[14.5px] text-ink2">보유 {mine.length}개{mine.some((f) => f.price != null) && `, 구매가 합 ${won(mine.reduce((n, f) => n + (f.price ?? 0), 0))}`}{span && `, ${span}${span.includes('부터') ? '까지' : ''} 들임`}</p>
+        <p className="num mt-2 text-[14.5px] text-ink2">보유 {heapOf(mine).quantity}개{mine.some((f) => f.price != null) && `, 구매가 합 ${won(mine.reduce((n, f) => n + (f.price ?? 0), 0))}`}{span && `, ${span}${span.includes('부터') ? '까지' : ''} 들임`}</p>
       </div>
     </header>
   );

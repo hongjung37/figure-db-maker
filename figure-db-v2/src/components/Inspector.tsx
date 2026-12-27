@@ -6,10 +6,10 @@ import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from
 import { useCabinets, useFigures, useScenes, useTones } from '@/client/data';
 import { dialogOpen, isTyping } from '@/client/history';
 import { useUi } from '@/client/ui-state';
-import { CATEGORY_LABEL, dateLabel, displayName, PAYMENT_LABEL, won, type FigureView } from '@/lib/domain';
+import { CATEGORY_LABEL, dateLabel, displayName, isGoods, PAYMENT_LABEL, won, type FigureView } from '@/lib/domain';
 import { autoPurchase } from '@/lib/purchase';
 import { Cover } from './Cover';
-import { Button, IconButton, Modal, Stars, StatusBadge } from './ui';
+import { Button, IconButton, Modal, SelectionMark, Stars, StatusBadge } from './ui';
 
 /** 옆에 붙일 자리가 있는 폭 */
 const ROOMY = '(min-width: 80rem)';
@@ -88,6 +88,7 @@ function Detail({ figure: f }: { figure: FigureView }) {
   const cabinets = useCabinets();
   const scenes = useScenes();
   const tone = useTones();
+  const goods = isGoods(f);
   const name = displayName(f);
   const cab = f.placement && cabinets.find((c) => c.id === f.placement!.cabinetId);
   const tierNo = cab ? cab.tiers.findIndex((t) => t.id === f.placement!.tierId) + 1 : 0;
@@ -107,15 +108,17 @@ function Detail({ figure: f }: { figure: FigureView }) {
     <div className="space-y-6 px-5 pb-10 pt-5">
       <Cover figure={f} tone={tone(f.series)} />
       <header>
-        <p className="flex min-h-6 items-center gap-3"><StatusBadge status={f.status} /><Stars value={f.rating} /></p>
+        <p className="flex min-h-6 items-center gap-3"><StatusBadge status={f.status} /><SelectionMark value={f.selection} /><Stars value={f.rating} /></p>
         <h2 className="mt-1 text-[28px] font-extrabold leading-tight">{name}</h2>
+        {goods && f.character && f.character !== name && <p className="mt-0.5 text-[15px] text-ink2">{f.character}</p>}
         {f.name !== name && <p className="mt-0.5 text-[15px] text-ink2">{f.name}</p>}
       </header>
       <Button variant="solid" icon={PenLine} className="w-full" onClick={() => openFigure(f.id)}>고치기</Button>
       {f.note && <p className="whitespace-pre-line text-[14.5px] leading-relaxed text-ink2">{f.note}</p>}
       <Facts rows={[
-        ['작품', f.series && <Link href={`/collection?series=${encodeURIComponent(f.series)}`} className={link}>{f.series}</Link>],
+        ['작품', f.series && <Link href={`/collection?${goods ? 'tab=goods&' : ''}series=${encodeURIComponent(f.series)}`} className={link}>{f.series}</Link>],
         ['제조사', f.manufacturer],
+        ['수량', f.quantity > 1 && `${f.quantity}개`],
         ['구매가', f.price != null && won(f.price)],
         ['추정가', f.estimate != null && <>{won(f.estimate)}{!!gain && <span className={clsx('block text-[12.5px]', gain > 0 ? 'text-pos' : 'text-red')}>{won(Math.abs(gain))} {gain > 0 ? '높음' : '낮음'}</span>}</>],
         ['구매일', f.purchaseDate && dateLabel(f.purchaseDate)],
@@ -140,10 +143,10 @@ function Detail({ figure: f }: { figure: FigureView }) {
         </section>
       )}
       <section className="space-y-1.5 text-[14px]">
-        <p className="flex items-center gap-2">
+        {(cab || !goods || f.location) && <p className="flex items-center gap-2">
           <MapPin size={16} className="shrink-0 text-ink3" aria-hidden />
           {cab ? <Link className={link} href={`/planner?cabinet=${cab.id}&figure=${f.id}`} onClick={unpick}>{cab.name} {tierNo}층</Link> : <span className="text-ink2">{f.location ? `위치 ${f.location}` : f.status === 'owned' ? '아직 진열장에 놓지 않았습니다' : '보유 중일 때 진열할 수 있습니다'}</span>}
-        </p>
+        </p>}
         {scene && <p className="flex items-center gap-2"><ScanSearch size={16} className="shrink-0 text-ink3" aria-hidden /><Link className={link} href={`/scan/${scene.id}?box=${f.box!.id}`} onClick={unpick}>{scene.title}에서 보기</Link></p>}
       </section>
       {links.map(([label, list]) => <Linked key={label} label={label} list={list} from={f} tone={tone} />)}
