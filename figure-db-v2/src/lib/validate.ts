@@ -31,6 +31,7 @@ export const figureFields = z.object({
   shop: str(100),
   purchaseDate: date,
   releaseDate: date,
+  quantity: z.number('숫자를 입력하세요').int('숫자를 입력하세요').min(1, '1개 이상이어야 합니다').max(9999, '9,999개까지 적을 수 있습니다'),
   price: money,
   estimate: money,
   soldPrice: money,

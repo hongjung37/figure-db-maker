@@ -7,7 +7,8 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useCabinets, useFigures, useSettings, useTones } from '@/client/data';
 import { useUi } from '@/client/ui-state';
-import { addMonths, dateLabel, displayName, PAYMENT_LABEL, todayISO, won, type FigureView } from '@/lib/domain';
+import { addMonths, dateLabel, displayName, isGoods, PAYMENT_LABEL, todayISO, won, type FigureView } from '@/lib/domain';
+import { heapOf } from '@/lib/goods';
 import { findDuplicates } from '@/lib/duplicates';
 import { picturesFirst } from '@/lib/cover';
 import { computeStats, monthlyTimeline, type Bucket } from '@/lib/stats';
@@ -20,17 +21,20 @@ import { Button, Empty } from './ui';
 const MonthChart = dynamic(() => import('./MonthChart'), { ssr: false, loading: () => <div className="h-[300px]" /> });
 
 export function Dashboard() {
-  const figures = useFigures();
+  const everything = useFigures();
+  // 홈은 진열장이다. 굿즈는 개수만 알리고, 다가오는 일정에서만 함께 본다
+  const figures = useMemo(() => everything.filter((f) => !isGoods(f)), [everything]);
+  const goods = useMemo(() => heapOf(everything.filter((f) => isGoods(f) && f.status === 'owned')), [everything]);
   const cabinets = useCabinets();
   const { owner, ignoredPairs } = useSettings();
   const { openNew, pick, picked } = useUi();
   const tone = useTones();
   const today = todayISO();
   const s = useMemo(() => computeStats(figures, today), [figures, today]);
-  const map = useMemo(() => new Map(figures.map((f) => [f.id, f])), [figures]);
+  const map = useMemo(() => new Map(everything.map((f) => [f.id, f])), [everything]);
   const dups = useMemo(() => findDuplicates(figures, new Set(ignoredPairs)), [figures, ignoredPairs]);
 
-  if (!figures.length && !cabinets.length)
+  if (!everything.length && !cabinets.length)
     return (
       <Empty title="아직 비어 있는 진열장입니다" action={<><Button variant="solid" icon={Plus} onClick={() => openNew()}>첫 피규어 추가</Button><Link href="/transfer?tab=import"><Button>CSV · JSON 가져오기</Button></Link><Link href="/transfer?tab=sample"><Button variant="ghost">샘플 넣어 보기</Button></Link></>}>
         피규어를 하나 추가하거나, 쓰던 목록을 가져오면 여기에 재킷과 수집 흐름이 그려집니다.
@@ -47,7 +51,7 @@ export function Dashboard() {
           <div>
             <h1 className="text-[clamp(32px,3.2vw,56px)] font-extrabold leading-[1.1]">{owner ? `${owner}의` : '나의'} 진열장</h1>
             <p className="mt-1.5 flex flex-wrap gap-x-5 text-ink2">
-              <Count href="/collection?status=owned" n={s.owned} label="보유" /><Count href="/collection?status=preorder" n={s.preorder} label="예약중" /><Count href="/collection?status=wish" n={s.wish} label="위시" />
+              <Count href="/collection?status=owned" n={s.owned} label="보유" /><Count href="/collection?status=preorder" n={s.preorder} label="예약중" /><Count href="/collection?status=wish" n={s.wish} label="위시" />{goods.rows > 0 && <Count href="/collection?tab=goods&status=owned" n={goods.quantity} label="굿즈" />}
             </p>
           </div>
           <dl className="grid w-full grid-cols-2 gap-x-9 gap-y-3 sm:flex sm:w-auto sm:flex-wrap">
@@ -80,7 +84,7 @@ export function Dashboard() {
       {/* 일정이 하나도 없으면 작품이 폭을 다 쓴다 */}
       <section className="grid grid-cols-[minmax(0,1fr)] gap-x-14 gap-y-14 xl:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(320px,.42fr)]">
         <Albums figures={figures} works={s.bySeries} tone={tone} />
-        <Upcoming figures={figures} today={today} tone={tone} onOpen={pick} />
+        <Upcoming figures={everything} today={today} tone={tone} onOpen={pick} />
       </section>
 
       <section className="min-w-0">
@@ -107,7 +111,7 @@ export function Dashboard() {
         )}
       </section>
 
-      <Months figures={figures} today={today} onOpen={pick} />
+      <Months figures={figures} today={today} onOpen={pick} goods={everything.length > figures.length} />
 
       <section>
         <h2 className="text-[20px]">무엇을 모았나</h2>
@@ -203,7 +207,7 @@ function Upcoming({ figures, today, tone, onOpen }: { figures: FigureView[]; tod
   );
 }
 
-function Months({ figures, today, onOpen }: { figures: FigureView[]; today: string; onOpen: (id: string) => void }) {
+function Months({ figures, today, onOpen, goods }: { figures: FigureView[]; today: string; onOpen: (id: string) => void; goods: boolean }) {
   const now = today.slice(0, 7);
   const cells = useMemo(() => monthlyTimeline(figures, addMonths(now, -11), 18), [figures, now]);
   const [pick, setPick] = useState(now);
@@ -215,7 +219,7 @@ function Months({ figures, today, onOpen }: { figures: FigureView[]; today: stri
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-[20px]">월별 지출과 발매</h2>
-          <p className="mt-0.5 text-[13.5px] text-ink2">지난 1년과 앞으로 6개월입니다. 달을 누르면 내역이 나옵니다. <Link href="/stats" className="whitespace-nowrap underline decoration-line2 underline-offset-4 hover:text-ink hover:decoration-ink">연도별로 보기</Link></p>
+          <p className="mt-0.5 text-[13.5px] text-ink2">지난 1년과 앞으로 6개월입니다. 달을 누르면 내역이 나옵니다. {goods && '굿즈는 통계에서 함께 봅니다. '}<Link href="/stats" className="whitespace-nowrap underline decoration-line2 underline-offset-4 hover:text-ink hover:decoration-ink">연도별로 보기</Link></p>
         </div>
         <div className="flex gap-5 text-[13.5px] text-ink2">
           <span className="flex items-center gap-2"><i className="size-3 rounded-[2px] bg-mark" />낸 돈</span>

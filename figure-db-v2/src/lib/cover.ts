@@ -13,8 +13,9 @@ export function hash(s: string): number {
 /**
  * 작품마다 재킷 색을 하나씩 준다. 같은 작품은 언제나 같은 색이다.
  * 작품이 색보다 많아지기 전까지는 색이 겹치지 않게 옆 칸으로 비켜 준다.
+ * later는 굿즈에만 있는 작품이다. 굿즈를 더해도 피규어의 재킷 색이 바뀌지 않게 이름만 보고 따로 정한다.
  */
-export function assignCovers(series: Iterable<string>): Map<string, number> {
+export function assignCovers(series: Iterable<string>, later: Iterable<string> = []): Map<string, number> {
   const out = new Map<string, number>();
   const used = new Set<number>();
   for (const s of [...new Set(series)].filter(Boolean).sort()) {
@@ -23,6 +24,7 @@ export function assignCovers(series: Iterable<string>): Map<string, number> {
     used.add(t);
     out.set(s, t + 1);
   }
+  for (const s of later) if (s && !out.has(s)) out.set(s, (hash(s) % COVERS) + 1);
   return out;
 }
 

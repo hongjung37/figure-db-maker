@@ -1,0 +1,1 @@
+ALTER TABLE `figures` ADD `quantity` integer DEFAULT 1 NOT NULL;

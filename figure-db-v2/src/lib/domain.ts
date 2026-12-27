@@ -16,6 +16,9 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   etc: '기타',
 };
 
+/** 키링, 책처럼 진열장 밖에 두는 것. 컬렉션에서 피규어와 다른 탭에 나온다 */
+export const isGoods = (f: { category: Category }) => f.category === 'goods';
+
 export const PAYMENT_KINDS = ['full', 'deposit', 'balance', 'shipping'] as const;
 export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 export const PAYMENT_LABEL: Record<PaymentKind, string> = { full: '구매', deposit: '예약금', balance: '잔금', shipping: '배송비' };
@@ -52,6 +55,8 @@ export interface Figure {
   shop: string;
   purchaseDate: string | null;
   releaseDate: string | null;
+  /** 한 줄로 묶어 적은 개수. price는 이 수량을 모두 합친 값이다. 피규어는 보통 1 */
+  quantity: number;
   price: number | null;
   estimate: number | null;
   soldPrice: number | null;
@@ -158,8 +163,8 @@ export function dateLabel(iso: string | null): string {
   return `${y}. ${m}. ${d}.`;
 }
 
-/** 표시용 이름. 캐릭터명이 있으면 그것을 앞세운다. */
-export const displayName = (f: Pick<Figure, 'name' | 'character'>) => f.character || f.name;
+/** 표시용 이름. 캐릭터명이 있으면 그것을 앞세운다. 굿즈는 한 캐릭터에 키링, 아크릴이 여럿이라 이름을 쓴다. */
+export const displayName = (f: Pick<Figure, 'name' | 'character'> & { category?: Category }) => (f.category === 'goods' ? f.name : f.character || f.name);
 
 export function figureImage(f: Pick<Figure, 'image' | 'art' | 'category'>): string {
   if (f.image) return `/api/media/${f.image}`;

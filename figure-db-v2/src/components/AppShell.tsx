@@ -10,7 +10,8 @@ import { SHARED, useFigures, useTones } from '@/client/data';
 import { dismiss, useToasts } from '@/client/toast';
 import { UiProvider, useUi } from '@/client/ui-state';
 import { hasPicture, picturesFirst } from '@/lib/cover';
-import type { Cabinet, FigureView, SceneSummary } from '@/lib/domain';
+import { isGoods, type Cabinet, type FigureView, type SceneSummary } from '@/lib/domain';
+import { parseQuery } from '@/lib/query';
 import type { Settings } from '@/lib/validate';
 import { CommandPalette } from './CommandPalette';
 import { Cover } from './Cover';
@@ -157,12 +158,15 @@ function Works() {
   const figures = useFigures();
   const tone = useTones();
   const path = usePathname();
-  const now = useSearchParams().get('series');
+  const params = useSearchParams();
+  const now = params.get('series');
+  // 굿즈 탭을 보는 동안에는 굿즈의 작품을 센다
+  const goods = path === '/collection' && parseQuery(new URLSearchParams(params)).tab === 'goods';
   const works = useMemo(() => {
     const m = new Map<string, FigureView[]>();
-    for (const f of figures) if (f.series && f.status !== 'sold') m.set(f.series, [...(m.get(f.series) ?? []), f]);
+    for (const f of figures) if (f.series && f.status !== 'sold' && isGoods(f) === goods) m.set(f.series, [...(m.get(f.series) ?? []), f]);
     return [...m].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'ko'));
-  }, [figures]);
+  }, [figures, goods]);
   // 다른 곳에서 고른 작품도 목록에서 바로 보이게 한다
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -182,7 +186,7 @@ function Works() {
           const face = picturesFirst(items.filter((f) => f.status === 'owned').concat(items))[0];
           return (
             <li key={name}>
-              <Link href={`/collection?series=${encodeURIComponent(name)}`} aria-current={on ? 'true' : undefined} className={clsx('flex min-h-11 items-center gap-2.5 rounded-ctl px-2 py-1 transition-colors', on ? 'bg-marksoft font-bold' : 'hover:bg-sunk')}>
+              <Link href={`/collection?${goods ? 'tab=goods&' : ''}series=${encodeURIComponent(name)}`} aria-current={on ? 'true' : undefined} className={clsx('flex min-h-11 items-center gap-2.5 rounded-ctl px-2 py-1 transition-colors', on ? 'bg-marksoft font-bold' : 'hover:bg-sunk')}>
                 {/* 사진이 하나도 없는 작품은 작품 이름의 첫 글자를 쓴다 */}
                 <span aria-hidden className="w-9 shrink-0"><Cover figure={{ ...face, status: undefined, ...(!hasPicture(face) && { character: name }) }} tone={tone(name)} title={false} /></span>
                 <span className="min-w-0 flex-1 truncate text-[13.5px]">{name}</span>

@@ -10,7 +10,7 @@ import { useCabinets, useFigures } from '@/client/data';
 import { dialogOpen, isTyping, useHistory } from '@/client/history';
 import { dismissKey, toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
-import { displayName, type Cabinet, type FigureView, type Placement } from '@/lib/domain';
+import { displayName, isGoods, type Cabinet, type FigureView, type Placement } from '@/lib/domain';
 import { cameFrom, follow, samePlacements, type Layout } from '@/lib/layout';
 import { arrange, checkPlacements, dimsOf, efficiency, snap, STRATEGY_LABEL, type Dims, type Strategy } from '@/lib/planner';
 import { josa, searchScore } from '@/lib/text';
@@ -47,6 +47,8 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
   const byId = useMemo(() => new Map(figures.map((f) => [f.id, f])), [figures]);
   const dims = useMemo(() => new Map<string, Dims>(figures.map((f) => [f.id, dimsOf(f)])), [figures]);
   const owned = useMemo(() => figures.filter((f) => f.status === 'owned'), [figures]);
+  // 굿즈는 대개 진열장에 두지 않는다. 아크릴 스탠드처럼 놓고 싶은 것은 이름으로 찾았을 때만 보여 준다
+  const hasGoods = owned.some(isGoods);
   const elsewhere = useMemo(() => new Map(cabinets.filter((c) => c.id !== cabinet.id).flatMap((c) => c.placements.map((p) => [p.figureId, { name: c.name, at: p }] as const))), [cabinets, cabinet.id]);
   const [selected, setSelected] = useState<string | null>(initialFigure && list.some((p) => p.figureId === initialFigure) ? initialFigure : null);
   const [tierId, setTierId] = useState(() => list.find((p) => p.figureId === initialFigure)?.tierId ?? cabinet.tiers[0].id);
@@ -61,8 +63,8 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
   const eff = useMemo(() => efficiency(cabinet, list, dims), [cabinet, list, dims]);
   const placed = new Set(list.map((p) => p.figureId));
   const errors = [...issues].filter(([, v]) => v.some((i) => i.severity === 'error'));
-  const tray = owned.filter((f) => !placed.has(f.id) && (!q.trim() || searchScore(q, [f.character, f.name, f.series]) > 0)).sort((a, b) => Number(elsewhere.has(a.id)) - Number(elsewhere.has(b.id)) || dims.get(b.id)!.h - dims.get(a.id)!.h);
-  const free = owned.filter((f) => !placed.has(f.id) && !elsewhere.has(f.id));
+  const tray = owned.filter((f) => !placed.has(f.id) && (!q.trim() ? !isGoods(f) : searchScore(q, [f.character, f.name, f.series]) > 0)).sort((a, b) => Number(elsewhere.has(a.id)) - Number(elsewhere.has(b.id)) || dims.get(b.id)!.h - dims.get(a.id)!.h);
+  const free = owned.filter((f) => !isGoods(f) && !placed.has(f.id) && !elsewhere.has(f.id));
 
   // ───────── 저장
   /** 여기에 놓은 채로 저장한 적이 있어, 되돌리면 서버에서도 원래 자리로 보내야 하는 것 */
@@ -243,7 +245,7 @@ export function Planner({ cabinet, initialFigure }: { cabinet: Cabinet; initialF
         <h2 className="flex items-center gap-2 text-[17px]"><Inbox size={17} className="text-ink3" aria-hidden />놓을 피규어 <span className="num font-sans text-[14px] font-normal text-ink2">{free.length}</span></h2>
         <div className="relative mt-2">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink3" aria-hidden />
-          <input aria-label="놓을 피규어 찾기" className="field pl-9!" placeholder="찾기" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="놓을 피규어 찾기" className="field pl-9!" placeholder={hasGoods ? '찾기 (굿즈 포함)' : '찾기'} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         {overTray ? <p className="py-8 text-center font-semibold text-accent">여기에 놓으면 선반에서 내립니다</p> : (
           <ul className="mt-2 grid max-h-[62dvh] grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-4 lg:grid-cols-2 wide:max-h-[calc(100dvh-240px)] wide:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">

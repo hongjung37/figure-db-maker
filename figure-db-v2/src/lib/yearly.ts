@@ -9,9 +9,9 @@ export type Scope = Year | 'all';
 export interface Tally {
   /** 그해에 낸 돈. 예약금, 잔금, 배송비를 낸 날로 나눈다. 판 물건이라도 돈은 썼으므로 넣는다 */
   paid: number;
-  /** 그해에 산 피규어 수 */
+  /** 그해에 산 개수. 한 줄에 여러 개를 묶어 적었으면 그 수량만큼 센다 */
   count: number;
-  /** 그해에 산 피규어의 구매가 평균. 구매가를 적은 것만 센다 */
+  /** 그해에 산 것 한 개의 구매가 평균. 구매가를 적은 것만 센다 */
   avg: number | null;
 }
 export interface YearRow extends Tally {
@@ -63,8 +63,9 @@ function entriesOf(f: FigureView): Entry[] {
 
 function tally(list: Entry[]): Tally {
   const bought = list.filter((e) => e.bought);
-  const prices = bought.flatMap((e) => e.figure.price ?? []);
-  return { paid: list.reduce((n, e) => n + e.paid, 0), count: bought.length, avg: prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : null };
+  const priced = bought.filter((e) => e.figure.price != null);
+  const items = (l: Entry[]) => l.reduce((n, e) => n + e.figure.quantity, 0);
+  return { paid: list.reduce((n, e) => n + e.paid, 0), count: items(bought), avg: priced.length ? Math.round(priced.reduce((n, e) => n + e.figure.price!, 0) / items(priced)) : null };
 }
 
 const dear = (a: FigureView, b: FigureView) => (b.price ?? -1) - (a.price ?? -1) || a.name.localeCompare(b.name, 'ko');
@@ -100,16 +101,17 @@ export function lifetime(all: FigureView[], thisYear: number): Tally & { perYear
 /** 그해에 산 피규어. 비싼 것부터 */
 export const boughtIn = (all: FigureView[], scope: Scope): FigureView[] => within(all, scope).filter((e) => e.bought).map((e) => e.figure).sort(dear);
 
-export type GroupBy = 'series' | 'category' | 'manufacturer' | 'band';
+export type GroupBy = 'series' | 'category' | 'subtype' | 'manufacturer' | 'band';
 
 const BANDS: [min: number, label: string][] = [[0, '3만원 미만'], [30_000, '3만~5만원'], [50_000, '5만~10만원'], [100_000, '10만~20만원'], [200_000, '20만원 이상']];
-const bandOf = (price: number | null) => (price == null ? '' : String(BANDS.findLastIndex(([min]) => price >= min)));
+/** 한 개 값으로 나눈다 */
+const bandOf = (f: FigureView) => (f.price == null ? '' : String(BANDS.findLastIndex(([min]) => f.price! / f.quantity >= min)));
 
 /** 무엇에 썼는지 나눈다. 가격대는 싼 것부터, 나머지는 잣대가 큰 것부터. 적지 않은 것은 맨 뒤에 둔다 */
 export function groupBy(all: FigureView[], scope: Scope, by: GroupBy, measure: Measure): GroupRow[] {
   const m = new Map<string, Entry[]>();
   for (const e of within(all, scope)) {
-    const key = by === 'band' ? bandOf(e.figure.price) : e.figure[by];
+    const key = by === 'band' ? bandOf(e.figure) : e.figure[by];
     m.set(key, [...(m.get(key) ?? []), e]);
   }
   const name = (key: string) => (by === 'band' ? BANDS[Number(key)][1] : by === 'category' ? CATEGORY_LABEL[key as keyof typeof CATEGORY_LABEL] : key);

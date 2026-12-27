@@ -7,7 +7,7 @@ import { errorText } from '@/client/api';
 import { useSettings } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
-import { displayName, type Box, type FigureView } from '@/lib/domain';
+import { displayName, isGoods, type Box, type FigureView } from '@/lib/domain';
 import { searchScore } from '@/lib/text';
 import { FigureArt } from '../FigureArt';
 import { Button, StatusBadge } from '../ui';
@@ -109,7 +109,7 @@ function One({ box, img, figures, sceneId, onSelect, onPatch, onRemove, onLink, 
   }, [box.id, box.label]);
   const f = box.figureId ? figures.find((x) => x.id === box.figureId) : null;
   const hits = useMemo(() => {
-    const pool = figures.filter((x) => x.status === 'owned' || x.status === 'preorder');
+    const pool = figures.filter((x) => !isGoods(x) && (x.status === 'owned' || x.status === 'preorder'));
     const list = q.trim() ? figures.map((x) => ({ x, s: searchScore(q, [x.character, x.name, x.series, x.manufacturer]) })).filter((r) => r.s > 0).sort((a, b) => b.s - a.s).map((r) => r.x) : [...pool].sort((a, b) => Number(!!a.box) - Number(!!b.box));
     return list.slice(0, 7);
   }, [figures, q]);

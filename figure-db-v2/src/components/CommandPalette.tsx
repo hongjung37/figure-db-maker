@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useFigures, useScenes } from '@/client/data';
 import { useUi } from '@/client/ui-state';
-import { displayName, type FigureView } from '@/lib/domain';
+import { displayName, isGoods, type FigureView } from '@/lib/domain';
 import { searchScore } from '@/lib/text';
 import { NAV, toggleTheme } from './AppShell';
 import { FigureArt } from './FigureArt';
@@ -34,18 +34,21 @@ function Body({ close }: { close: () => void }) {
     const go = (href: string) => () => router.push(href);
     const actions: (Item & { words: string[] })[] = [
       { id: 'new', group: '할 일', label: '피규어 추가', icon: Plus, run: () => openNew({ values: q ? { character: '', name: q } : {} }), words: ['피규어 추가', '새로 만들기', '등록', 'new'] },
+      { id: 'new-goods', group: '할 일', label: '굿즈 추가', icon: Plus, run: () => openNew({ values: { category: 'goods' } }), words: ['굿즈 추가', '키링', '아크릴'] },
       ...NAV.map((n) => ({ id: n.href, group: '이동', label: n.label, icon: n.icon, run: go(n.href), words: [n.label] })),
       { id: 'import', group: '할 일', label: 'CSV · JSON 가져오기', icon: Upload, run: go('/transfer?tab=import'), words: ['가져오기', 'csv', 'json', 'import'] },
       { id: 'theme', group: '할 일', label: '밝은 화면 / 어두운 화면 바꾸기', icon: SunMoon, run: toggleTheme, words: ['테마', '다크', '라이트', '어두운 화면', '밝은 화면'] },
       ...scenes.map((s) => ({ id: s.id, group: '진열장 사진', label: s.title, icon: ScanSearch, run: go(`/scan/${s.id}`), words: [s.title] })),
     ];
-    const fig = (f: FigureView): Item => ({ id: f.id, group: '피규어', label: displayName(f), sub: [f.name, f.series].filter((s) => s && s !== displayName(f)).join(', '), figure: f, run: () => openFigure(f.id) });
-    if (!q.trim()) return [...actions.filter((a) => a.group !== '진열장 사진'), ...figures.slice(0, 5).map(fig)];
+    const fig = (f: FigureView): Item => ({ id: f.id, group: isGoods(f) ? '굿즈' : '피규어', label: displayName(f), sub: (isGoods(f) ? [f.subtype, f.series] : [f.name, f.series].filter((s) => s !== displayName(f))).filter(Boolean).join(', '), figure: f, run: () => openFigure(f.id) });
+    if (!q.trim()) return [...actions.filter((a) => a.group !== '진열장 사진'), ...figures.filter((f) => !isGoods(f)).slice(0, 5).map(fig)];
     const found = figures
       .map((f) => ({ f, s: searchScore(q, [f.character, f.name, f.series, f.manufacturer, f.shop, f.scale, f.subtype, f.note]) }))
       .filter((x) => x.s > 0)
       .sort((a, b) => b.s - a.s)
       .slice(0, 30)
+      // 묶음 이름이 번갈아 나오지 않게 피규어를 먼저 모은다
+      .sort((a, b) => Number(isGoods(a.f)) - Number(isGoods(b.f)))
       .map((x) => fig(x.f));
     const acts = actions.filter((a) => a.id !== 'new' && searchScore(q, a.words) > 0);
     return [...found, ...acts, ...(found.length ? [] : [{ ...actions[0], label: `"${q.trim()}" 새로 추가` }])];

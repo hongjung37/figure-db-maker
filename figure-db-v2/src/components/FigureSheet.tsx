@@ -9,8 +9,9 @@ import { api, errorText } from '@/client/api';
 import { useCabinets, useDeleteFigures, useFigures, useRefresh, useScenes, useTones } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi, type NewPreset } from '@/client/ui-state';
-import { CATEGORIES, CATEGORY_LABEL, displayName, PAYMENT_KINDS, PAYMENT_LABEL, SCALE_PRESETS, STATUS_LABEL, STATUSES, todayISO, won, type Category, type FigureView, type PaymentKind, type Status } from '@/lib/domain';
+import { CATEGORIES, CATEGORY_LABEL, displayName, isGoods, PAYMENT_KINDS, PAYMENT_LABEL, SCALE_PRESETS, STATUS_LABEL, STATUSES, todayISO, won, type Category, type FigureView, type PaymentKind, type Status } from '@/lib/domain';
 import { compareFigures } from '@/lib/duplicates';
+import { GOODS_KINDS } from '@/lib/goods';
 import { parseMoney } from '@/lib/io';
 import { autoPurchase } from '@/lib/purchase';
 import { figureCreate } from '@/lib/validate';
@@ -42,7 +43,7 @@ const TEXT = ['name', 'character', 'series', 'manufacturer', 'subtype', 'scale',
 const NUMS = ['height', 'width', 'depth'] as const;
 const MONEY = ['price', 'estimate', 'soldPrice'] as const;
 const DATES = ['purchaseDate', 'releaseDate', 'soldDate'] as const;
-type Draft = Record<(typeof TEXT)[number] | (typeof NUMS)[number] | (typeof MONEY)[number] | (typeof DATES)[number], string> & { status: Status; category: Category; hasBox: boolean | null; rating: number | null; art: string | null };
+type Draft = Record<(typeof TEXT)[number] | (typeof NUMS)[number] | (typeof MONEY)[number] | (typeof DATES)[number] | 'quantity', string> & { status: Status; category: Category; hasBox: boolean | null; rating: number | null; art: string | null };
 
 function toDraft(f?: Partial<FigureView>): Draft {
   const s = (v: unknown) => (v == null ? '' : String(v));
@@ -50,12 +51,14 @@ function toDraft(f?: Partial<FigureView>): Draft {
   const d = {} as Draft;
   for (const k of [...TEXT, ...NUMS, ...DATES]) d[k] = s(f?.[k]);
   for (const k of MONEY) d[k] = m(f?.[k]);
-  return { ...d, status: f?.status ?? 'owned', category: f?.category ?? 'scale', hasBox: f?.hasBox ?? null, rating: f?.rating ?? null, art: f?.art ?? null };
+  return { ...d, quantity: s(f?.quantity ?? 1), status: f?.status ?? 'owned', category: f?.category ?? 'scale', hasBox: f?.hasBox ?? null, rating: f?.rating ?? null, art: f?.art ?? null };
 }
 
 /** 문자열 입력을 저장 형식으로. 숫자가 아니면 NaN을 남겨 검증에서 걸리게 한다. */
 function fromDraft(d: Draft) {
   const out: Record<string, unknown> = { status: d.status, category: d.category, hasBox: d.hasBox, rating: d.rating };
+  // 비워 두면 1개로 본다
+  out.quantity = d.quantity.trim() ? Number(d.quantity) : 1;
   for (const k of TEXT) out[k] = d[k].trim();
   for (const k of NUMS) out[k] = d[k].trim() ? Number(d[k].replace(',', '.')) : null;
   for (const k of MONEY) {
@@ -88,6 +91,7 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
   const [file, setFile] = useState<{ blob: File; url: string } | null>(null);
   /** 쓰던 내용을 버릴지 묻는 중. go는 버리면 갈 곳 */
   const [asking, setAsking] = useState<{ go?: string } | null>(null);
+  const goods = isGoods(d);
   const router = useRouter();
   const usePhoto = async (url: string) => setFile({ blob: new File([await (await fetch(url)).blob()], 'product.webp', { type: 'image/webp' }), url });
   const initial = useRef(JSON.stringify([d, pays.map(({ key: _k, ...p }) => p)]));
@@ -106,13 +110,14 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
   };
 
   const dups = useMemo(() => {
-    const me = { id: figure?.id ?? '', name: d.name || d.character, character: d.character, series: d.series, manufacturer: d.manufacturer, scale: d.scale, category: d.category, status: d.status };
+    const me = { id: figure?.id ?? '', name: d.name || d.character, character: d.character, series: d.series, manufacturer: d.manufacturer, scale: d.scale, category: d.category, subtype: d.subtype, status: d.status };
     if (!me.name) return [];
     return all.filter((f) => f.id !== figure?.id && f.status !== 'sold' && compareFigures(me, f));
   }, [all, d, figure?.id]);
   const options = useMemo(() => {
     const uniq = (k: 'series' | 'manufacturer' | 'shop' | 'genre') => [...new Set(all.map((f) => f[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
-    return { series: uniq('series'), manufacturer: uniq('manufacturer'), shop: uniq('shop'), genre: uniq('genre') };
+    const kinds = [...new Set([...GOODS_KINDS, ...all.filter(isGoods).map((f) => f.subtype).filter(Boolean)])];
+    return { kinds, series: uniq('series'), manufacturer: uniq('manufacturer'), shop: uniq('shop'), genre: uniq('genre') };
   }, [all]);
 
   async function save() {
@@ -187,7 +192,7 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
       onClose={close}
       kind="sheet"
       width={620}
-      title={figure ? displayName(figure) : '피규어 추가'}
+      title={figure ? displayName(figure) : goods ? '굿즈 추가' : '피규어 추가'}
       footer={
         asking ? (
           <>
@@ -218,7 +223,7 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
         className="space-y-7 px-5 py-5"
       >
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
-        {!figure && (
+        {!figure && !goods && (
           <ProductSearch
             initial={preset?.values?.character ?? ''}
             onPick={(h) => {
@@ -251,8 +256,9 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
             )}
           </div>
           <div className="min-w-0 flex-1 space-y-3">
-            {text('character', '캐릭터')}
-            {text('name', '제품명', { placeholder: '비우면 캐릭터 이름' })}
+            {!goods && text('character', '캐릭터')}
+            {text('name', goods ? '이름' : '제품명', { placeholder: '비우면 캐릭터 이름' })}
+            {goods && text('character', '캐릭터')}
           </div>
         </div>
         {dups.length > 0 && (
@@ -274,7 +280,7 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
           {text('series', '작품', { list: options.series })}
           {text('manufacturer', '제조사', { list: options.manufacturer })}
           <Field label="분류">{(p) => <select {...p} className="field" value={d.category} onChange={(e) => set('category', e.target.value as Category)}>{CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}</select>}</Field>
-          {text('scale', '스케일', { list: SCALE_PRESETS, placeholder: '1/7' })}
+          {goods ? text('subtype', '종류', { list: options.kinds, placeholder: '키링' }) : text('scale', '스케일', { list: SCALE_PRESETS, placeholder: '1/7' })}
           {date('releaseDate', '발매일')}
           {text('genre', '장르', { list: options.genre })}
         </Group>
@@ -286,6 +292,11 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
           ))}
         </Group>
         <Group title="구매">
+          {(goods || d.quantity !== '1') && (
+            <Field label="수량" error={errors.quantity} hint="여러 개를 한 줄에 적으면 구매가는 모두 합친 값입니다" className="col-span-2">
+              {(p) => <input {...p} inputMode="numeric" className="field num" value={d.quantity} onChange={(e) => set('quantity', e.target.value.replace(/\D/g, ''))} />}
+            </Field>
+          )}
           {money('price', '구매가')}
           {money('estimate', '현재 추정가')}
           {date('purchaseDate', '구매일')}

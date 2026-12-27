@@ -7,7 +7,7 @@ import { api, errorText } from '@/client/api';
 import { useCabinets, useFigures, useSaveSettings, useSettings } from '@/client/data';
 import { dataUri, embedFont, saveBlob, svgToPng } from '@/client/download';
 import { toast } from '@/client/toast';
-import { displayName, STATUS_LABEL, STATUSES, wonShort, todayISO, type FigureView, type Status } from '@/lib/domain';
+import { displayName, isGoods, STATUS_LABEL, STATUSES, wonShort, todayISO, type FigureView, type Status } from '@/lib/domain';
 import { toShowItem } from '@/lib/show-items';
 import { FORMATS, showcaseSvg, type ShowOptions } from '@/lib/showcase';
 import { firstIssue, shareInput, type ShareConfig } from '@/lib/validate';
@@ -32,7 +32,8 @@ export function SharePage() {
 }
 
 function Card({ owner, setOwner, keepOwner }: { owner: string; setOwner: (v: string) => void; keepOwner: () => void }) {
-  const figures = useFigures();
+  const everything = useFigures();
+  const figures = useMemo(() => everything.filter((f) => !isGoods(f)), [everything]);
   const cabinets = useCabinets();
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
@@ -46,16 +47,17 @@ function Card({ owner, setOwner, keepOwner }: { owner: string; setOwner: (v: str
 
   const owned = useMemo(() => figures.filter((f) => f.status === 'owned'), [figures]);
   const chosen = useMemo((): FigureView[] => {
-    if (source === 'pick') return figures.filter((f) => picked.has(f.id));
+    if (source === 'pick') return everything.filter((f) => picked.has(f.id));
     const cab = cabinets.find((c) => c.id === source);
     if (cab) {
       const on = new Set(cab.placements.map((p) => p.figureId));
-      return owned.filter((f) => on.has(f.id));
+      // 진열장을 골랐으면 함께 놓은 굿즈도 세운다
+      return everything.filter((f) => f.status === 'owned' && on.has(f.id));
     }
     // 평점, 추정가 순. 같은 제품은 하나만 세운다
     const seen = new Set<string>();
     return [...owned].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || (b.estimate ?? b.price ?? 0) - (a.estimate ?? a.price ?? 0)).filter((f) => !seen.has(f.name) && seen.add(f.name));
-  }, [source, figures, owned, cabinets, picked]);
+  }, [source, everything, owned, cabinets, picked]);
   const shown = chosen.slice(0, MAX);
   const series = new Set(owned.map((f) => f.series).filter(Boolean)).size;
   const makers = new Set(owned.map((f) => f.manufacturer).filter(Boolean)).size;
@@ -108,7 +110,7 @@ function Card({ owner, setOwner, keepOwner }: { owner: string; setOwner: (v: str
           </Field>
           {source === 'pick' && (
             <ul className="grid max-h-60 grid-cols-5 gap-1 overflow-y-auto rounded-ctl border border-line p-1.5">
-              {figures.filter((f) => f.status !== 'sold').map((f) => {
+              {everything.filter((f) => f.status !== 'sold' && (!isGoods(f) || picked.has(f.id))).map((f) => {
                 const on = picked.has(f.id);
                 return <li key={f.id}><button type="button" aria-pressed={on} aria-label={f.name} title={f.name} onClick={() => setPicked((s) => { const n = new Set(s); if (on) n.delete(f.id); else n.add(f.id); return n; })} className={clsx('w-full rounded-[3px] p-1', on ? 'bg-marksoft outline-2 -outline-offset-2 outline-mark' : 'opacity-60 hover:opacity-100')}><FigureArt figure={f} shadow={false} className="h-14 w-full" /><span className="block truncate text-[11.5px]">{displayName(f)}</span></button></li>;
               })}

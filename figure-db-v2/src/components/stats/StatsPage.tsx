@@ -5,36 +5,53 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useFigures, useTones } from '@/client/data';
 import { useUi } from '@/client/ui-state';
-import { displayName, todayISO, won } from '@/lib/domain';
+import { displayName, isGoods, todayISO, won } from '@/lib/domain';
 import { boughtIn, groupBy, lifetime, yearTable, type GroupBy, type GroupRow, type Measure, type Scope, type YearRow } from '@/lib/yearly';
 import { CoverRow } from '../collection/Gallery';
 import { Button, Empty, Segmented } from '../ui';
 import { YearBars } from './YearBars';
 
 const MEASURES: { value: Measure; label: string }[] = [{ value: 'paid', label: '쓴 돈' }, { value: 'count', label: '산 개수' }, { value: 'avg', label: '한 개 평균' }];
-const TITLE: Record<Measure, string> = { paid: '해마다 쓴 돈', count: '해마다 산 피규어', avg: '한 개에 쓴 돈' };
+type Kind = 'all' | 'figure' | 'goods';
+const KINDS: { value: Kind; label: string }[] = [{ value: 'all', label: '전체' }, { value: 'figure', label: '피규어' }, { value: 'goods', label: '굿즈' }];
+const TITLE: Record<Measure, string> = { paid: '해마다 쓴 돈', count: '해마다 산 ', avg: '한 개에 쓴 돈' };
 const GROUPS: { by: GroupBy; title: string }[] = [{ by: 'series', title: '작품' }, { by: 'category', title: '분류' }, { by: 'manufacturer', title: '제조사' }, { by: 'band', title: '가격대' }];
+/** 굿즈는 분류가 하나뿐이고 제조사를 적는 일이 드물다 */
+const GOODS_GROUPS: typeof GROUPS = [{ by: 'series', title: '작품' }, { by: 'subtype', title: '종류' }, { by: 'band', title: '가격대' }];
 const show = (m: Measure, v: number | null) => (v == null ? '—' : m === 'count' ? `${v}개` : won(v));
 const yearName = (y: Scope) => (y === 'all' ? '지금까지' : y == null ? '연도 모름' : `${y}년`);
 
 export function StatsPage() {
-  const figures = useFigures();
+  const everything = useFigures();
   const tone = useTones();
   const { pick, picked, openNew } = useUi();
   const path = usePathname();
-  const asked = useSearchParams().get('year');
+  const params = useSearchParams();
+  const asked = params.get('year');
   const [measure, setMeasure] = useState<Measure>('paid');
   const [hot, setHot] = useState<Scope | undefined>();
   const today = todayISO();
   const thisYear = Number(today.slice(0, 4));
+  const split = useMemo(() => ({ all: everything, figure: everything.filter((f) => !isGoods(f)), goods: everything.filter(isGoods) }), [everything]);
+  // 둘 다 셀 것이 있을 때만 나눠 본다
+  const mixed = useMemo(() => yearTable(split.figure, thisYear).length > 0 && yearTable(split.goods, thisYear).length > 0, [split, thisYear]);
+  const kind: Kind = mixed ? (KINDS.find((k) => k.value === params.get('kind'))?.value ?? 'all') : 'all';
+  const figures = split[kind];
+  const noun = !split.goods.length || kind === 'figure' ? '피규어' : !split.figure.length || kind === 'goods' ? '굿즈' : '물건';
   const rows = useMemo(() => yearTable(figures, thisYear), [figures, thisYear]);
   const total = useMemo(() => lifetime(figures, thisYear), [figures, thisYear]);
   // 주소에 적힌 해가 목록에 없으면 전체를 보여 준다
   const cur = rows.find((r) => String(r.year ?? 'none') === asked);
   const scope: Scope = cur ? cur.year : 'all';
   const list = useMemo(() => boughtIn(figures, scope), [figures, scope]);
-  const priced = useMemo(() => boughtIn(figures, 'all').filter((f) => f.price != null).length, [figures]);
-  const setScope = (y: Scope) => window.history.replaceState(null, '', y === 'all' || y === scope ? path : `${path}?year=${y ?? 'none'}`);
+  const priced = useMemo(() => boughtIn(figures, 'all').reduce((n, f) => n + (f.price != null ? f.quantity : 0), 0), [figures]);
+  const go = (y: Scope, k: Kind) => {
+    const p = new URLSearchParams();
+    if (y !== 'all') p.set('year', String(y ?? 'none'));
+    if (k !== 'all') p.set('kind', k);
+    window.history.replaceState(null, '', p.size ? `${path}?${p}` : path);
+  };
+  const setScope = (y: Scope) => go(y === scope ? 'all' : y, kind);
 
   if (!rows.length)
     return (
@@ -51,10 +68,13 @@ export function StatsPage() {
   return (
     <div className="space-y-14">
       <header className="flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
-        <h1 className="text-[clamp(28px,2.6vw,44px)] font-extrabold leading-[1.1]">통계</h1>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <h1 className="text-[clamp(28px,2.6vw,44px)] font-extrabold leading-[1.1]">통계</h1>
+          {mixed && <Segmented label="무엇을 셀지" value={kind} onChange={(k) => go(scope, k)} options={KINDS} />}
+        </div>
         <dl className="grid w-full grid-cols-2 gap-x-9 gap-y-3 sm:flex sm:w-auto sm:flex-wrap">
           <Sum k="지금까지 쓴 돈" v={won(total.paid)} note={total.sold > 0 && `판 ${total.sold}개도 넣었습니다`} />
-          <Sum k="산 피규어" v={`${total.count}개`} />
+          <Sum k={`산 ${noun}`} v={`${total.count}개`} />
           <Sum k="한 개 평균" v={won(total.avg)} note={priced < total.count && `구매가를 적은 ${priced}개`} />
           <Sum k="한 해 평균" v={won(total.perYear)} />
         </dl>
@@ -63,7 +83,7 @@ export function StatsPage() {
       <section aria-label="연도별" className="@container">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="mr-auto">
-            <h2 className="text-[20px]">{TITLE[measure]}</h2>
+            <h2 className="text-[20px]">{TITLE[measure]}{measure === 'count' && noun}</h2>
             <p className="num text-[13.5px] text-ink2">해를 누르면 아래가 그해 것으로 바뀝니다. {notes && `${notes}.`}</p>
           </div>
           <Segmented label="잣대" value={measure} onChange={setMeasure} options={MEASURES} />
@@ -82,12 +102,12 @@ export function StatsPage() {
           </div>
           {scope !== 'all' && <Button size="sm" onClick={() => setScope('all')}>전체 기간 보기</Button>}
         </div>
-        {list.length > 0 && <CoverRow key={String(scope)} title="비싼 것부터" caption={(f) => won(f.price)} list={list.slice(0, 40)} tone={tone} picked={picked?.id} onOpen={(id) => pick(id, list.map((f) => f.id))} />}
+        {list.length > 0 && <CoverRow key={`${scope} ${kind}`} title="비싼 것부터" caption={(f) => won(f.price)} list={list.slice(0, 40)} tone={tone} picked={picked?.id} onOpen={(id) => pick(id, list.map((f) => f.id))} />}
         <section aria-label="어디에 썼나" className="@container">
           <h2 className="text-[20px]">{measure === 'count' ? '무엇을 샀나' : measure === 'avg' ? '무엇이 비쌌나' : '어디에 썼나'}</h2>
           <div className="mt-5 grid gap-x-12 gap-y-10 @min-[620px]:grid-cols-2 @min-[1180px]:grid-cols-4">
             {/* 가격대마다 평균을 내면 가격대를 되풀이할 뿐이다 */}
-            {GROUPS.filter((g) => measure !== 'avg' || g.by !== 'band').map((g) => <Ranked key={`${g.by} ${scope}`} title={g.title} rows={groupBy(figures, scope, g.by, measure)} measure={measure} />)}
+            {(kind === 'goods' ? GOODS_GROUPS : GROUPS).filter((g) => measure !== 'avg' || g.by !== 'band').map((g) => <Ranked key={`${g.by} ${scope} ${kind}`} title={g.title} rows={groupBy(figures, scope, g.by, measure)} measure={measure} />)}
           </div>
         </section>
       </div>

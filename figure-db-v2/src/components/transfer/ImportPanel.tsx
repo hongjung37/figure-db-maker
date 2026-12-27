@@ -73,7 +73,7 @@ export function ImportPanel() {
     return rows.map((r) => {
       if (r.errors.length) return { r, dup: null as DupInput | null };
       const d = r.data as Partial<Figure>;
-      const me: DupInput = { id: `row-${r.line}`, name: r.data.name, character: d.character ?? '', series: d.series ?? '', manufacturer: d.manufacturer ?? '', scale: d.scale ?? '', category: d.category ?? 'scale', status: d.status ?? 'owned' };
+      const me: DupInput = { id: `row-${r.line}`, name: r.data.name, character: d.character ?? '', series: d.series ?? '', manufacturer: d.manufacturer ?? '', scale: d.scale ?? '', category: d.category ?? 'scale', subtype: d.subtype ?? '', status: d.status ?? 'owned' };
       const hit = me.status === 'sold' ? undefined : pool.find((p) => compareFigures(me, p)?.level === 'same');
       if (!hit) pool.push(me);
       return { r, dup: hit ?? null };
@@ -111,7 +111,7 @@ export function ImportPanel() {
       await refresh();
       const left = [failed && `${failed}장은 주소가 열리지 않아 뺐습니다`, jobs.length && `${jobs.length}장은 받지 않았습니다`].filter(Boolean).join('. ');
       toast(`${created}개를 가져왔습니다${done ? `. 사진은 ${done - failed}장 저장${left ? `, ${left}` : '했습니다'}` : ''}`, failed ? { tone: 'error' } : {});
-      if (here.current) router.push('/collection');
+      if (here.current) router.push(go.length && go.every((d) => d.category === 'goods') ? '/collection?tab=goods' : '/collection');
     } catch (e) {
       toast(errorText(e), { tone: 'error' });
       setBusy(false);
@@ -210,7 +210,7 @@ function PreviewRow({ r, dup, skip }: { r: ImportRow; dup: DupInput | null; skip
       <td className="px-3 py-2">{r.line}</td>
       <td className="px-3 py-2 font-semibold">{d.name || '—'}{d.character && d.character !== d.name && <span className="block text-[13px] font-normal text-ink2">{d.character}</span>}</td>
       <td className="px-3 py-2">{d.series || '—'}</td>
-      <td className="px-3 py-2">{d.category ? CATEGORY_LABEL[d.category as Category] : '스케일 피규어'}{d.subtype && <span className="block text-[13px] text-ink2">{d.subtype}</span>}</td>
+      <td className="px-3 py-2">{d.category ? CATEGORY_LABEL[d.category as Category] : '스케일 피규어'}{(d.subtype || (d.quantity ?? 1) > 1) && <span className="block text-[13px] text-ink2">{[d.subtype, (d.quantity ?? 1) > 1 && `${d.quantity}개`].filter(Boolean).join(', ')}</span>}</td>
       <td className="px-3 py-2">{STATUS_LABEL[(d.status ?? 'owned') as Status]}</td>
       <td className="whitespace-nowrap px-3 py-2">{won(d.price)}</td>
       <td className="whitespace-nowrap px-3 py-2">{d.purchaseDate ?? '—'}</td>

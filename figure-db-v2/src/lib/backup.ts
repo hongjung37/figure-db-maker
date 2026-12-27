@@ -42,6 +42,7 @@ export const rows = {
     shop: text,
     purchaseDate: date,
     releaseDate: date,
+    quantity: int.min(1).default(1),
     price: int.nullable(),
     estimate: int.nullable(),
     soldPrice: int.nullable(),
