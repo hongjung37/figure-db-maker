@@ -1,12 +1,12 @@
-import { displayName, STATUSES, type FigureView, type Status } from './domain';
+import { displayName, SELECTIONS, STATUSES, type FigureView, type Status } from './domain';
 import { searchScore } from './text';
 
-export const FACETS = ['series', 'subtype', 'manufacturer', 'category', 'scale', 'shop'] as const;
+export const FACETS = ['series', 'subtype', 'manufacturer', 'category', 'scale', 'shop', 'selection'] as const;
 export type Facet = (typeof FACETS)[number];
 /** 탭마다 고를 수 있는 것 */
-export const TAB_FACETS: Record<Tab, Facet[]> = { figure: ['series', 'manufacturer', 'category', 'scale', 'shop'], goods: ['series', 'subtype', 'manufacturer', 'shop'] };
+export const TAB_FACETS: Record<Tab, Facet[]> = { figure: ['series', 'manufacturer', 'category', 'scale', 'shop', 'selection'], goods: ['series', 'subtype', 'manufacturer', 'shop', 'selection'] };
 export type Tab = 'figure' | 'goods';
-export type SortKey = 'createdAt' | 'character' | 'name' | 'series' | 'manufacturer' | 'subtype' | 'scale' | 'status' | 'quantity' | 'price' | 'estimate' | 'purchaseDate' | 'releaseDate' | 'shop' | 'rating' | 'height' | 'hasBox';
+export type SortKey = 'createdAt' | 'character' | 'name' | 'series' | 'manufacturer' | 'subtype' | 'scale' | 'status' | 'quantity' | 'price' | 'estimate' | 'purchaseDate' | 'releaseDate' | 'shop' | 'rating' | 'height' | 'hasBox' | 'selection';
 export interface Sort {
   key: SortKey;
   dir: 'asc' | 'desc';
@@ -21,7 +21,7 @@ export interface Query {
   sort: Sort[];
 }
 
-const SORT_KEYS: SortKey[] = ['createdAt', 'character', 'name', 'series', 'manufacturer', 'subtype', 'scale', 'status', 'quantity', 'price', 'estimate', 'purchaseDate', 'releaseDate', 'shop', 'rating', 'height', 'hasBox'];
+const SORT_KEYS: SortKey[] = ['createdAt', 'character', 'name', 'series', 'manufacturer', 'subtype', 'scale', 'status', 'quantity', 'price', 'estimate', 'purchaseDate', 'releaseDate', 'shop', 'rating', 'height', 'hasBox', 'selection'];
 
 export function parseQuery(p: URLSearchParams): Query {
   const facets: Query['facets'] = {};
@@ -69,6 +69,9 @@ function valueOf(f: FigureView, k: SortKey): string | number | null {
       return scaleValue(f.scale);
     case 'status':
       return STATUSES.indexOf(f.status);
+    case 'selection':
+      // 필요, 고민, 불필요 차례. 그 밖의 말은 뒤에 둔다
+      return !f.selection ? null : SELECTIONS.includes(f.selection) ? SELECTIONS.indexOf(f.selection) : SELECTIONS.length;
     case 'hasBox':
       return f.hasBox == null ? null : Number(f.hasBox);
     default:

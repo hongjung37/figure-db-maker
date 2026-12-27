@@ -19,6 +19,10 @@ export const CATEGORY_LABEL: Record<Category, string> = {
 /** 키링, 책처럼 진열장 밖에 두는 것. 컬렉션에서 피규어와 다른 탭에 나온다 */
 export const isGoods = (f: { category: Category }) => f.category === 'goods';
 
+/** 계속 둘지 정리할지. 노션의 '선택' 값을 그대로 쓰고, 정하지 않았으면 빈 문자열이다 */
+export const SELECTIONS = ['필요', '고민', '불필요'];
+export const NO_SELECTION = '안 정함';
+
 export const PAYMENT_KINDS = ['full', 'deposit', 'balance', 'shipping'] as const;
 export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 export const PAYMENT_LABEL: Record<PaymentKind, string> = { full: '구매', deposit: '예약금', balance: '잔금', shipping: '배송비' };

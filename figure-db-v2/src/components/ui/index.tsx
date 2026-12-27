@@ -71,6 +71,9 @@ export function StatusBadge({ status, className }: { status: Status; className?:
   );
 }
 
+/** 계속 둘지 정리할지. 눈에 띄어야 하는 고민과 불필요에만 색을 준다 */
+export const SelectionMark = ({ value }: { value: string }) => (value ? <span className={clsx('whitespace-nowrap text-[13px] font-semibold', value === '불필요' ? 'text-red' : value === '고민' ? 'text-amber' : 'text-ink2')}>{value}</span> : null);
+
 export function Stars({ value, onChange }: { value: number | null; onChange?: (v: number | null) => void }) {
   if (!onChange) {
     if (!value) return null;

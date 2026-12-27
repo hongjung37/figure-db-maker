@@ -7,7 +7,7 @@ import { useFigures, useIgnoredPairs, useSettings, useTones } from '@/client/dat
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
 import { picturesFirst } from '@/lib/cover';
-import { CATEGORY_LABEL, dateLabel, isGoods, STATUS_LABEL, STATUSES, won, type Category, type Status } from '@/lib/domain';
+import { CATEGORY_LABEL, dateLabel, isGoods, NO_SELECTION, SELECTIONS, STATUS_LABEL, STATUSES, won, type Category, type Status } from '@/lib/domain';
 import { findDuplicates, pairKey, type DupGroup } from '@/lib/duplicates';
 import { byKind, heapOf, kindsOf } from '@/lib/goods';
 import { FACETS, filterFigures, parseQuery, sortFigures, stringifyQuery, TAB_FACETS, type Facet, type Query, type SortKey, type Tab } from '@/lib/query';
@@ -18,7 +18,7 @@ import { Button, Empty, IconButton, Segmented, StatusBadge } from '../ui';
 import { Covers, Lineup, Setlist } from './Gallery';
 import { FigureTable } from './FigureTable';
 
-const FACET_LABEL: Record<Facet, string> = { series: '작품', subtype: '종류', manufacturer: '제조사', category: '분류', scale: '스케일', shop: '구매처' };
+const FACET_LABEL: Record<Facet, string> = { series: '작품', subtype: '종류', manufacturer: '제조사', category: '분류', scale: '스케일', shop: '구매처', selection: '필요 여부' };
 const SORT_OPTIONS: { v: string; label: string }[] = [
   { v: '', label: '최근 추가순' },
   { v: 'character:asc', label: '이름순' },
@@ -106,6 +106,12 @@ export function Collection() {
     const base = filterFigures(figures, { ...query, q, status: [] }, dupIds);
     return Object.fromEntries(STATUSES.map((s) => [s, base.filter((f) => f.status === s).length])) as Record<Status, number>;
   }, [figures, query, q, dupIds]);
+  /** 필요 여부를 하나라도 적었을 때만 단추를 보여 준다 */
+  const wants = useMemo(() => {
+    if (!figures.some((f) => f.selection)) return [];
+    const base = filterFigures(figures, { ...query, q, facets: { ...query.facets, selection: undefined } }, dupIds);
+    return SELECTIONS.map((v) => ({ v, n: base.filter((f) => f.selection === v).length }));
+  }, [figures, query, q, dupIds]);
   const options = useMemo(
     () => Object.fromEntries(FACETS.map((k) => {
       const m = new Map<string, number>();
@@ -114,7 +120,7 @@ export function Collection() {
     })) as Record<Facet, [string, number][]>,
     [figures],
   );
-  const facetName = (k: Facet, v: string) => (v === '-' || !v ? '미입력' : k === 'category' ? CATEGORY_LABEL[v as Category] : v);
+  const facetName = (k: Facet, v: string) => (v === '-' || !v ? (k === 'selection' ? NO_SELECTION : '미입력') : k === 'category' ? CATEGORY_LABEL[v as Category] : v);
   const facets = TAB_FACETS[query.tab];
   const activeFacets = facets.filter((k) => query.facets[k]);
   const filtered = !!text || query.status.length > 0 || activeFacets.length > 0 || query.dup;
@@ -163,7 +169,8 @@ export function Collection() {
       ) : (
       <>
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div role="group" aria-label="상태로 거르기" className="-ml-3 mr-auto flex flex-wrap gap-x-1">
+        <div className="-ml-3 mr-auto flex flex-wrap gap-x-5">
+        <div role="group" aria-label="상태로 거르기" className="flex flex-wrap gap-x-1">
           {STATUSES.map((s) => {
             const on = query.status.includes(s);
             return (
@@ -172,6 +179,19 @@ export function Collection() {
               </button>
             );
           })}
+        </div>
+        {wants.length > 0 && (
+          <div role="group" aria-label="필요 여부로 거르기" className="flex flex-wrap gap-x-1">
+            {wants.map(({ v, n }) => {
+              const on = query.facets.selection === v;
+              return (
+                <button key={v} type="button" aria-pressed={on} onClick={() => setQuery({ facets: { ...query.facets, selection: on ? undefined : v } })} className={clsx('min-h-9 rounded-ctl px-3 text-[14.5px] font-semibold transition-colors', on ? 'bg-marksoft text-accent' : 'text-ink2 hover:bg-sunk')}>
+                  {v} <span className="num font-normal">{n}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         </div>
         <Segmented label="보기 방식" value={view} onChange={setView} options={[{ value: 'gallery', label: '재킷', icon: LayoutGrid }, { value: 'list', label: '목록', icon: ListMusic }, { value: 'table', label: '표', icon: Table2 }]} />
       </div>
@@ -209,8 +229,8 @@ export function Collection() {
         <p className="num ml-auto text-[14px] text-ink2" aria-live="polite">{heap.quantity === heap.rows ? `${heap.rows}개` : `${heap.rows}줄에 ${heap.quantity}개`}, 구매가 합 {won(heap.price)}</p>
       </div>
 
-      {/* 작품만 골랐을 때는 머리글이, 굿즈의 종류는 위의 단추가 그 조건을 보여 준다 */}
-      {(showFacets || activeFacets.some((k) => k !== 'subtype' && (k !== 'series' || !album.length))) && (
+      {/* 작품만 골랐을 때는 머리글이, 종류와 필요 여부는 위의 단추가 그 조건을 보여 준다 */}
+      {(showFacets || activeFacets.some((k) => k !== 'subtype' && (k !== 'selection' || query.facets.selection === '-') && (k !== 'series' || !album.length))) && (
         <div className="mt-3 grid grid-cols-2 gap-3 border-y border-line py-4 sm:grid-cols-3 lg:grid-cols-5">
           {facets.map((k) => (
             <label key={k} className="text-[13px] font-semibold text-ink2">

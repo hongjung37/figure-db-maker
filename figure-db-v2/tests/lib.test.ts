@@ -369,6 +369,18 @@ describe('정렬과 거르기', () => {
     expect(parseQuery(new URLSearchParams(stringifyQuery(q)))).toEqual(q);
     expect(stringifyQuery({ ...q, tab: 'figure' })).not.toContain('subtype');
   });
+  it('필요 여부로 거르고, 필요·고민·불필요 차례로 세운다', () => {
+    const [no, want, blank, odd, maybe] = ['불필요', '필요', '', '보류', '고민'].map((selection) => fig({ selection }));
+    const all = [no, want, blank, odd, maybe];
+    expect(sortFigures(all, [{ key: 'selection', dir: 'asc' }])).toEqual([want, maybe, no, odd, blank]);
+    expect(sortFigures(all, [{ key: 'selection', dir: 'desc' }]).at(-1)).toBe(blank);
+    for (const tab of ['figure', 'goods']) {
+      const q = parseQuery(new URLSearchParams(`tab=${tab}&selection=불필요`));
+      expect(filterFigures(all, q)).toEqual([no]);
+      expect(parseQuery(new URLSearchParams(stringifyQuery(q)))).toEqual(q);
+    }
+    expect(filterFigures(all, parseQuery(new URLSearchParams('selection=-')))).toEqual([blank]);
+  });
   it('분류를 굿즈로 거르던 주소는 굿즈 탭으로 연다', () => expect(parseQuery(new URLSearchParams('status=owned&category=goods'))).toMatchObject({ tab: 'goods', status: ['owned'], facets: {} }));
 });
 

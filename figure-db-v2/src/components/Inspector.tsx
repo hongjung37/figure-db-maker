@@ -9,7 +9,7 @@ import { useUi } from '@/client/ui-state';
 import { CATEGORY_LABEL, dateLabel, displayName, isGoods, PAYMENT_LABEL, won, type FigureView } from '@/lib/domain';
 import { autoPurchase } from '@/lib/purchase';
 import { Cover } from './Cover';
-import { Button, IconButton, Modal, Stars, StatusBadge } from './ui';
+import { Button, IconButton, Modal, SelectionMark, Stars, StatusBadge } from './ui';
 
 /** 옆에 붙일 자리가 있는 폭 */
 const ROOMY = '(min-width: 80rem)';
@@ -108,7 +108,7 @@ function Detail({ figure: f }: { figure: FigureView }) {
     <div className="space-y-6 px-5 pb-10 pt-5">
       <Cover figure={f} tone={tone(f.series)} />
       <header>
-        <p className="flex min-h-6 items-center gap-3"><StatusBadge status={f.status} /><Stars value={f.rating} /></p>
+        <p className="flex min-h-6 items-center gap-3"><StatusBadge status={f.status} /><SelectionMark value={f.selection} /><Stars value={f.rating} /></p>
         <h2 className="mt-1 text-[28px] font-extrabold leading-tight">{name}</h2>
         {goods && f.character && f.character !== name && <p className="mt-0.5 text-[15px] text-ink2">{f.character}</p>}
         {f.name !== name && <p className="mt-0.5 text-[15px] text-ink2">{f.name}</p>}

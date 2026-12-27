@@ -9,7 +9,7 @@ import { api, errorText } from '@/client/api';
 import { useCabinets, useDeleteFigures, useFigures, useRefresh, useScenes, useTones } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi, type NewPreset } from '@/client/ui-state';
-import { CATEGORIES, CATEGORY_LABEL, displayName, isGoods, PAYMENT_KINDS, PAYMENT_LABEL, SCALE_PRESETS, STATUS_LABEL, STATUSES, todayISO, won, type Category, type FigureView, type PaymentKind, type Status } from '@/lib/domain';
+import { CATEGORIES, CATEGORY_LABEL, displayName, isGoods, NO_SELECTION, PAYMENT_KINDS, PAYMENT_LABEL, SCALE_PRESETS, SELECTIONS, STATUS_LABEL, STATUSES, todayISO, won, type Category, type FigureView, type PaymentKind, type Status } from '@/lib/domain';
 import { compareFigures } from '@/lib/duplicates';
 import { GOODS_KINDS } from '@/lib/goods';
 import { parseMoney } from '@/lib/io';
@@ -39,7 +39,7 @@ interface PayDraft {
 }
 let payKey = 0;
 
-const TEXT = ['name', 'character', 'series', 'manufacturer', 'subtype', 'scale', 'genre', 'shop', 'note', 'refUrl', 'location'] as const;
+const TEXT = ['name', 'character', 'series', 'manufacturer', 'subtype', 'scale', 'genre', 'shop', 'note', 'refUrl', 'location', 'selection'] as const;
 const NUMS = ['height', 'width', 'depth'] as const;
 const MONEY = ['price', 'estimate', 'soldPrice'] as const;
 const DATES = ['purchaseDate', 'releaseDate', 'soldDate'] as const;
@@ -342,6 +342,10 @@ function Editor({ figure, preset }: { figure?: FigureView; preset?: NewPreset })
         </section>
         <section className="space-y-3">
           <h3 className="text-[16px]">소장 상태</h3>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="text-[13px] font-semibold text-ink2">필요 여부</span>
+            <Segmented label="필요 여부" value={d.selection} onChange={(v) => set('selection', v)} options={['', ...SELECTIONS].map((v) => ({ value: v, label: v || NO_SELECTION }))} />
+          </div>
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
             <Segmented label="박스" value={d.hasBox == null ? 'unknown' : d.hasBox ? 'yes' : 'no'} onChange={(v) => set('hasBox', v === 'unknown' ? null : v === 'yes')} options={[{ value: 'yes', label: '박스 있음' }, { value: 'no', label: '없음' }, { value: 'unknown', label: '모름' }]} />
             <Stars value={d.rating} onChange={(v) => set('rating', v)} />

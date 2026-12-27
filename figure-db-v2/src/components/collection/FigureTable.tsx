@@ -7,7 +7,7 @@ import { flushSaves } from '@/client/autosave';
 import { useDeleteFigures, usePatchFigure, useRefresh } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
-import { displayName, STATUS_LABEL, STATUSES, won, type FigureView, type Placement, type Status } from '@/lib/domain';
+import { displayName, NO_SELECTION, SELECTIONS, STATUS_LABEL, STATUSES, won, type FigureView, type Placement, type Status } from '@/lib/domain';
 import type { Heap } from '@/lib/goods';
 import { parseMoney } from '@/lib/io';
 import { toggleSort, type Facet, type Sort, type SortKey } from '@/lib/query';
@@ -15,13 +15,13 @@ import { josa } from '@/lib/text';
 import { figureFields } from '@/lib/validate';
 import { Cover } from '../Cover';
 import { FigureArt } from '../FigureArt';
-import { Button, Checkbox, IconButton, Stars, StatusBadge } from '../ui';
+import { Button, Checkbox, IconButton, SelectionMark, Stars, StatusBadge } from '../ui';
 
-type EditKey = 'subtype' | 'quantity' | 'character' | 'name' | 'series' | 'manufacturer' | 'scale' | 'status' | 'price' | 'estimate' | 'purchaseDate' | 'shop' | 'hasBox' | 'rating' | 'height';
+type EditKey = 'selection' | 'subtype' | 'quantity' | 'character' | 'name' | 'series' | 'manufacturer' | 'scale' | 'status' | 'price' | 'estimate' | 'purchaseDate' | 'shop' | 'hasBox' | 'rating' | 'height';
 interface Col {
   key: EditKey;
   label: string;
-  type: 'text' | 'money' | 'cm' | 'date' | 'status' | 'box' | 'rating' | 'count';
+  type: 'text' | 'money' | 'cm' | 'date' | 'status' | 'box' | 'rating' | 'count' | 'selection';
   w: number;
   list?: Facet;
 }
@@ -32,6 +32,7 @@ const COLS: Col[] = [
   { key: 'manufacturer', label: '제조사', type: 'text', w: 122, list: 'manufacturer' },
   { key: 'scale', label: '스케일', type: 'text', w: 88, list: 'scale' },
   { key: 'status', label: '상태', type: 'status', w: 104 },
+  { key: 'selection', label: '필요 여부', type: 'selection', w: 92 },
   { key: 'price', label: '구매가', type: 'money', w: 106 },
   { key: 'estimate', label: '추정가', type: 'money', w: 106 },
   { key: 'purchaseDate', label: '구매일', type: 'date', w: 122 },
@@ -47,6 +48,7 @@ const GOODS_COLS: Col[] = [
   { key: 'subtype', label: '종류', type: 'text', w: 142, list: 'subtype' },
   { key: 'quantity', label: '수량', type: 'count', w: 74 },
   { key: 'price', label: '구매가', type: 'money', w: 106 },
+  { key: 'selection', label: '필요 여부', type: 'selection', w: 92 },
   { key: 'status', label: '상태', type: 'status', w: 104 },
   { key: 'purchaseDate', label: '구매일', type: 'date', w: 122 },
   { key: 'shop', label: '구매처', type: 'text', w: 124, list: 'shop' },
@@ -125,6 +127,24 @@ export function FigureTable({ list, all, sorts, onSort, options, tone, goods = f
     }
   };
 
+  const bulkSelection = async (selection: string) => {
+    const before = Map.groupBy(all.filter((f) => picked.has(f.id)), (f) => f.selection);
+    const put = (ids: string[], v: string) => api('/api/figures/bulk', { method: 'POST', json: { ids, patch: { selection: v } } });
+    try {
+      await put(chosen, selection);
+      await refresh();
+      toast(`${chosen.length}개를 ${josa(selection || NO_SELECTION, '으로/로')} 바꿨습니다`, {
+        action: { label: '되돌리기', run: async () => {
+          await flushSaves();
+          for (const [v, items] of before) await put(items.map((f) => f.id), v).catch((e) => toast(errorText(e), { tone: 'error' }));
+          await refresh();
+        } },
+      });
+    } catch (e) {
+      toast(errorText(e), { tone: 'error' });
+    }
+  };
+
   return (
     <div>
       <div className="mb-2 flex min-h-10 flex-wrap items-center gap-2 text-[14px]">
@@ -134,6 +154,11 @@ export function FigureTable({ list, all, sorts, onSort, options, tone, goods = f
             <select aria-label={`선택한 ${goods ? '굿즈' : '피규어'}의 상태 바꾸기`} className="field w-auto! min-h-8!" value="" onChange={(e) => e.target.value && void bulkStatus(e.target.value as Status)}>
               <option value="">상태 바꾸기</option>
               {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+            </select>
+            <select aria-label={`선택한 ${goods ? '굿즈' : '피규어'}의 필요 여부 바꾸기`} className="field w-auto! min-h-8!" value="" onChange={(e) => e.target.value && void bulkSelection(e.target.value === '-' ? '' : e.target.value)}>
+              <option value="">필요 여부 바꾸기</option>
+              {SELECTIONS.map((v) => <option key={v} value={v}>{v}</option>)}
+              <option value="-">{NO_SELECTION}</option>
             </select>
             <Button size="sm" variant="danger" icon={Trash2} onClick={async () => { if (await remove(chosen)) setPicked(new Set()); }}>삭제</Button>
             <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>선택 해제</Button>
@@ -199,6 +224,7 @@ const kindText = (h?: Heap) => h && `${h.quantity === h.rows ? '' : `${h.rows}�
 function show(f: FigureView, c: Col): ReactNode {
   const v = f[c.key];
   if (c.type === 'status') return <StatusBadge status={f.status} />;
+  if (c.type === 'selection' && f.selection) return <SelectionMark value={f.selection} />;
   if (c.type === 'rating') return f.rating ? <Stars value={f.rating} /> : <Dash />;
   if (c.type === 'box') return f.hasBox == null ? <Dash /> : f.hasBox ? '있음' : '없음';
   if (v == null || v === '') return <Dash />;
@@ -268,7 +294,8 @@ function Editor({ col, figure, right, onSave, onStop, onMove, options }: { col: 
       }
     },
   };
-  const choices = col.type === 'status' ? STATUSES.map((s) => [s, STATUS_LABEL[s]]) : col.type === 'box' ? [['', '모름'], ['true', '있음'], ['false', '없음']] : col.type === 'rating' ? [['', '없음'], ...[5, 4, 3, 2, 1].map((n) => [String(n), `${n}점`])] : null;
+  // 가져온 목록에 다른 말이 적혀 있으면 그것도 고를 수 있게 둔다
+  const choices = col.type === 'status' ? STATUSES.map((s) => [s, STATUS_LABEL[s]]) : col.type === 'selection' ? [['', NO_SELECTION], ...[...new Set([...SELECTIONS, figure.selection])].filter(Boolean).map((s) => [s, s])] : col.type === 'box' ? [['', '모름'], ['true', '있음'], ['false', '없음']] : col.type === 'rating' ? [['', '없음'], ...[5, 4, 3, 2, 1].map((n) => [String(n), `${n}점`])] : null;
   if (choices)
     return (
       <select ref={select} {...common} value={draft} onChange={(e) => { setDraft(e.target.value); if (commit(e.target.value)) onStop(); }}>
