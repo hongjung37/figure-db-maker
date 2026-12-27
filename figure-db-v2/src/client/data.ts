@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { assignCovers } from '@/lib/cover';
 import { displayName, isGoods, type Cabinet, type FigureView, type Scene, type SceneSummary } from '@/lib/domain';
+import type { PhotosAnswer, UnshotAnswer } from '@/lib/photos';
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/validate';
 import { api, errorText } from './api';
 import { flushSaves, savesSettled } from './autosave';
@@ -37,6 +38,19 @@ export function useFreshCabinets() {
 }
 export const useScenes = () => useQuery({ queryKey: ['scenes'], queryFn: SHARED.scenes }).data ?? [];
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: SHARED.settings }).data ?? DEFAULT_SETTINGS;
+/** 이 피규어로 찍은 사진. 연결하지 않았으면 묻지 않는다. 사진 앱에서 고치고 돌아오면 다시 읽는다 */
+export function useFigurePhotos(f: FigureView) {
+  const on = !!useSettings().photos && !f.isSample;
+  const q = useQuery({ queryKey: ['photos', 'figure', f.id], queryFn: () => api<PhotosAnswer>(`/api/figures/${f.id}/photos`), enabled: on, retry: false });
+  return { on, data: on ? q.data : undefined, failed: q.isError };
+}
+/** 가지고 있는데 한 번도 안 찍은 것. down이면 사진 앱을 읽지 못했다 */
+export function useUnshot(): { ids?: Set<string>; down: boolean } {
+  const on = !!useSettings().photos;
+  const { data, isError } = useQuery({ queryKey: ['photos', 'unshot'], queryFn: () => api<UnshotAnswer>('/api/photos/unshot'), enabled: on, retry: false });
+  const ids = useMemo(() => (on && data?.state === 'ok' ? new Set(data.ids) : undefined), [on, data]);
+  return { ids, down: !on || isError || (!!data && data.state !== 'ok') };
+}
 /**
  * 편집기는 받은 값에서 시작해 박스 전체를 저장한다. 전에 본 값을 주면 그 사이 바뀐 연결을 덮어쓰므로,
  * 열 때마다 새로 읽고 그것만 준다.

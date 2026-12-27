@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { ArrowDownUp, LayoutGrid, ListMusic, Plus, Ruler, Search, SlidersHorizontal, Table2, X } from 'lucide-react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useFigures, useIgnoredPairs, useSettings, useTones } from '@/client/data';
+import { useFigures, useIgnoredPairs, useSettings, useTones, useUnshot } from '@/client/data';
 import { toast } from '@/client/toast';
 import { useUi } from '@/client/ui-state';
 import { picturesFirst } from '@/lib/cover';
@@ -61,6 +61,7 @@ export function Collection() {
   const path = usePathname();
   const everything = useFigures();
   const { ignoredPairs } = useSettings();
+  const { ids: unshotIds, down: photosDown } = useUnshot();
   const { openNew, picked, pick } = useUi();
   const tone = useTones();
   const [figureView, setFigureView] = usePref<View>('view', 'gallery');
@@ -93,25 +94,29 @@ export function Collection() {
 
   const groups = useMemo(() => findDuplicates(figures, new Set(ignoredPairs)), [figures, ignoredPairs]);
   const dupIds = useMemo(() => new Set(groups.flatMap((g) => g.items.map((f) => f.id))), [groups]);
+  /** 사진 앱의 목록은 동기화한 때의 것이라, 지금도 가지고 있는 것만 남긴다. 아직 모르면 undefined */
+  const unshot = useMemo(() => unshotIds && new Set(figures.filter((f) => f.status === 'owned' && unshotIds.has(f.id)).map((f) => f.id)), [figures, unshotIds]);
   const q = useDeferredValue(text);
   const list = useMemo(() => {
-    const found = filterFigures(figures, { ...query, q }, dupIds);
+    const found = filterFigures(figures, { ...query, q }, dupIds, unshot);
     // 굿즈는 순서를 고르지 않으면 종류끼리 모아 둔다
     return goods && !query.sort.length ? byKind(found) : sortFigures(found, query.sort);
-  }, [figures, goods, query, q, dupIds]);
+  }, [figures, goods, query, q, dupIds, unshot]);
   const heap = useMemo(() => heapOf(list), [list]);
   const kinds = useMemo(() => kindsOf(goods ? list : []), [goods, list]);
-  const chips = useMemo(() => (goods ? kindsOf(filterFigures(figures, { ...query, q, facets: { ...query.facets, subtype: undefined } }, dupIds)) : new Map<string, never>()), [goods, figures, query, q, dupIds]);
+  const chips = useMemo(() => (goods ? kindsOf(filterFigures(figures, { ...query, q, facets: { ...query.facets, subtype: undefined } }, dupIds, unshot)) : new Map<string, never>()), [goods, figures, query, q, dupIds, unshot]);
   const counts = useMemo(() => {
-    const base = filterFigures(figures, { ...query, q, status: [] }, dupIds);
+    const base = filterFigures(figures, { ...query, q, status: [] }, dupIds, unshot);
     return Object.fromEntries(STATUSES.map((s) => [s, base.filter((f) => f.status === s).length])) as Record<Status, number>;
-  }, [figures, query, q, dupIds]);
+  }, [figures, query, q, dupIds, unshot]);
   /** 필요 여부를 하나라도 적었을 때만 단추를 보여 준다 */
   const wants = useMemo(() => {
     if (!figures.some((f) => f.selection)) return [];
-    const base = filterFigures(figures, { ...query, q, facets: { ...query.facets, selection: undefined } }, dupIds);
+    const base = filterFigures(figures, { ...query, q, facets: { ...query.facets, selection: undefined } }, dupIds, unshot);
     return SELECTIONS.map((v) => ({ v, n: base.filter((f) => f.selection === v).length }));
-  }, [figures, query, q, dupIds]);
+  }, [figures, query, q, dupIds, unshot]);
+  /** 하나라도 있을 때만 단추를 보여 준다 */
+  const unshotN = useMemo(() => (!goods && unshot?.size ? filterFigures(figures, { ...query, q, unshot: true }, dupIds, unshot).length : null), [goods, figures, query, q, dupIds, unshot]);
   const options = useMemo(
     () => Object.fromEntries(FACETS.map((k) => {
       const m = new Map<string, number>();
@@ -123,7 +128,7 @@ export function Collection() {
   const facetName = (k: Facet, v: string) => (v === '-' || !v ? (k === 'selection' ? NO_SELECTION : '미입력') : k === 'category' ? CATEGORY_LABEL[v as Category] : v);
   const facets = TAB_FACETS[query.tab];
   const activeFacets = facets.filter((k) => query.facets[k]);
-  const filtered = !!text || query.status.length > 0 || activeFacets.length > 0 || query.dup;
+  const filtered = !!text || query.status.length > 0 || activeFacets.length > 0 || query.dup || query.unshot;
   const clear = () => {
     typed.current = '';
     setText('');
@@ -132,7 +137,7 @@ export function Collection() {
   /** 찾던 말은 그대로 두고, 고른 작품은 옮겨 간 탭에도 있을 때만 남긴다 */
   const setTab = (tab: Tab) => {
     const { series } = query.facets;
-    setQuery({ tab, status: [], dup: false, sort: [], facets: series && tabs[tab].some((f) => f.series === series) ? { series } : {} });
+    setQuery({ tab, status: [], dup: false, unshot: false, sort: [], facets: series && tabs[tab].some((f) => f.series === series) ? { series } : {} });
     setShowFacets(false);
   };
   const sortOptions = goods ? GOODS_SORTS : SORT_OPTIONS;
@@ -192,9 +197,16 @@ export function Collection() {
             })}
           </div>
         )}
+        {(unshotN !== null || (query.unshot && unshot)) && (
+          <button type="button" aria-pressed={query.unshot} onClick={() => setQuery({ unshot: !query.unshot })} className={clsx('min-h-9 rounded-ctl px-3 text-[14.5px] font-semibold transition-colors', query.unshot ? 'bg-marksoft text-accent' : 'text-ink2 hover:bg-sunk')}>
+            안 찍음 <span className="num font-normal">{unshotN ?? 0}</span>
+          </button>
+        )}
         </div>
         <Segmented label="보기 방식" value={view} onChange={setView} options={[{ value: 'gallery', label: '재킷', icon: LayoutGrid }, { value: 'list', label: '목록', icon: ListMusic }, { value: 'table', label: '표', icon: Table2 }]} />
       </div>
+
+      {query.unshot && !unshot && photosDown && <p className="mt-3 text-[14px] text-ink2">사진장을 읽지 못해 안 찍은 것만 고르지 못했습니다. 모두 보여 드립니다.</p>}
 
       {goods && chips.size > 1 && (
         <div role="group" aria-label="종류로 거르기" className="-ml-3 mt-1 flex flex-wrap gap-x-1">

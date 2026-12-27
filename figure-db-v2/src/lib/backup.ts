@@ -266,7 +266,7 @@ export function diffTables(now: Tables, next: Tables, replaced = new Set<string>
   });
   const s = (t: Tables) => ({ ...DEFAULT_SETTINGS, ...t.settings });
   const [sa, sb] = [s(now), s(next)];
-  const settings = ([['owner', '이름'], ['ignoredPairs', '의도한 중복 표시'], ['vision', '피규어 탐지기'], ['matting', '배경 지우기'], ['identify', '사진으로 제품 찾기']] as const).filter(([k]) => !eq(sa[k], sb[k])).map(([, l]) => l);
+  const settings = ([['owner', '이름'], ['ignoredPairs', '의도한 중복 표시'], ['vision', '피규어 탐지기'], ['matting', '배경 지우기'], ['identify', '사진으로 제품 찾기'], ['photos', '내가 찍은 사진']] as const).filter(([k]) => !eq(sa[k], sb[k])).map(([, l]) => l);
   return { groups, settings, same: !settings.length && groups.every((g) => !g.removed.length && !g.added.length && !g.changed.length) };
 }
 

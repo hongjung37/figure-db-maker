@@ -1,12 +1,13 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import type { FigureView } from '../src/lib/domain';
+import { startFakeSajinjang } from '../tests/fake-sajinjang';
 import { startFakeV1 } from '../tests/fake-v1';
-import { getFigure, getScene, makeScene } from './helpers';
+import { getFigure, getScene, makeFigure, makeScene } from './helpers';
 
 // 연동 설정은 서버에 하나뿐이라 이 파일에서만, 차례로 바꾼다
 test.describe.configure({ mode: 'serial' });
 const reset = async ({ request }: { request: APIRequestContext }) => {
-  await request.put('/api/settings', { data: { vision: '', matting: '', identify: '' } });
+  await request.put('/api/settings', { data: { vision: '', matting: '', identify: '', photos: '' } });
 };
 test.beforeEach(reset);
 test.afterAll(reset);
@@ -103,7 +104,7 @@ test('사진으로 제품 찾기는 켜야 보이고, 누를 때만 보낸다', 
   const v1 = await startFakeV1(3219);
   try {
     await page.goto('/transfer?tab=connect');
-    await expect(page.getByRole('radio', { name: /^쓰지 않음/ })).toBeChecked();
+    await expect(page.getByRole('radio', { name: '쓰지 않음 사진을 밖으로 보내지 않습니다' })).toBeChecked();
     await page.getByRole('radio', { name: /^Gemini/ }).click();
     await expect(page.getByText('사진으로 제품 찾기에 Gemini 검색 (v1 서버)를 씁니다')).toBeVisible();
     await page.goto(url);
@@ -179,4 +180,94 @@ test('CSV의 외부 썸네일은 고를 때만 내려받아 저장한다', async
   const r = await request.post(`/api/figures/${f.id}/image`, { data: { url: 'http://127.0.0.1:3212/api/health' } });
   expect(r.status()).toBe(422);
   expect((await r.json()).error).toContain('내부 주소');
+});
+
+test('사진장을 연결하면 피규어를 고를 때 찍은 사진이 나오고, 꺼지면 한 줄로 접힌다', async ({ page, request }) => {
+  const tag = `사진장${Date.now() % 100000}`;
+  const make = (n: string) => makeFigure(request, { name: `${tag}${n}`, character: `${tag}${n}`, status: 'owned' });
+  const [a, b, c, d] = [await make('가'), await make('나'), await make('다'), await make('라')];
+  const list = `/collection?q=${encodeURIComponent(tag)}&sort=character:asc`;
+  const panel = page.getByRole('complementary', { name: '고른 피규어' });
+  const open = (n: string) => page.getByRole('main').getByRole('button', { name: `${tag}${n}` }).click();
+  // 켜기 전에는 칸도 단추도 없다
+  await page.goto(list);
+  await open('가');
+  await expect(panel.getByRole('button', { name: '고치기' })).toBeVisible();
+  await expect(panel.getByText('내가 찍은 사진')).toHaveCount(0);
+
+  const app = await startFakeSajinjang(3218);
+  app.figures = { [a.id]: { shots: 20, character: 25 }, [b.id]: { shots: 0, character: 4 }, [c.id]: { shots: 0, character: 0 }, [d.id]: { shots: 0, character: 0, group: 9 } };
+  app.unshot = [c.id];
+  try {
+    await page.goto('/transfer?tab=connect');
+    await page.getByRole('radio', { name: /^사진장/ }).click();
+    await expect(page.getByText('내가 찍은 사진에 사진장을 씁니다')).toBeVisible();
+    await expect(page.locator('fieldset', { hasText: '내가 찍은 사진' }).getByText('연결할 수 있습니다')).toBeVisible();
+
+    await page.goto(list);
+    await open('가');
+    await expect(panel.getByText('20컷, 마지막 2026. 3. 28.')).toBeVisible();
+    const tiles = panel.getByRole('button', { name: /사진 크게 보기$/ });
+    await expect(tiles).toHaveCount(6);
+    await expect(panel.getByRole('link', { name: '사진장에서 모두 보기' })).toHaveAttribute('href', `http://127.0.0.1:3218/#/figure/${a.id}`);
+    await panel.getByRole('button', { name: '베스트' }).click();
+    await expect(tiles.first()).toHaveAccessibleName('2026. 3. 9. 사진 크게 보기');
+
+    // 크게 보는 동안 화살표는 사진을 넘기고 피규어는 그대로다
+    await tiles.first().click();
+    const viewer = page.getByRole('dialog', { name: `${tag}가, 2026. 3. 9.` });
+    await expect.poll(() => viewer.getByRole('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(2048);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('dialog', { name: `${tag}가, 2026. 3. 10.` }).getByText('2 / 12')).toBeVisible();
+    await page.getByRole('button', { name: '대표 사진으로 쓰기' }).click();
+    await expect(page.getByText('대표 사진으로 저장했습니다')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await getFigure(request, a.id)).toMatchObject({ imageW: 1400, image: expect.stringMatching(/^figures\//) });
+    await page.getByRole('button', { name: '되돌리기', exact: true }).click();
+    await expect.poll(async () => (await getFigure(request, a.id))?.image).toBeNull();
+
+    await open('나');
+    await expect(panel.getByText('같은 캐릭터를 찍은 컷이 4개 있지만 다른 제품일 수 있습니다', { exact: false })).toBeVisible();
+    await open('다');
+    await expect(panel.getByText('아직 찍지 않았습니다')).toBeVisible();
+
+    await open('라');
+    await expect(panel.getByText('따로 찍은 컷은 없고, 진열장 전체를 찍은 컷 9개에 함께 나옵니다.', { exact: true })).toBeVisible();
+
+    // 안 찍은 것만 거르기
+    await page.getByRole('button', { name: '안 찍음 1' }).click();
+    await expect(page).toHaveURL(/unshot=1/);
+    await expect(page.getByText('1개, 구매가 합', { exact: false })).toBeVisible();
+    // 브라우저는 사진장과 직접 이야기하지 않는다
+    expect(await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => r.name.includes(':3218')).length)).toBe(0);
+
+    // 좁은 화면에서는 창 위에 창으로 열리고, Esc는 사진만 닫는다
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(list);
+    await open('가');
+    const sheet = page.getByRole('dialog', { name: `${tag}가`, exact: true });
+    await sheet.getByRole('button', { name: /사진 크게 보기$/ }).first().click();
+    await expect(page.getByText('1 / 12')).toBeVisible();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.getByText('12 / 12')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('12 / 12')).toHaveCount(0);
+    await expect(sheet.getByText('20컷', { exact: false })).toBeVisible();
+    expect(app.asked.filter((x) => !x.startsWith('GET '))).toEqual([]);
+  } finally {
+    await app.close();
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${list}&unshot=1`);
+  await expect(page.getByText('사진장을 읽지 못해', { exact: false })).toBeVisible();
+  await expect(page.getByText('4개, 구매가 합', { exact: false })).toBeVisible();
+  await open('가');
+  await expect(panel.getByText('사진장이 꺼져 있습니다')).toBeVisible();
+  await page.goto('/transfer?tab=connect');
+  const slot = page.locator('fieldset', { hasText: '내가 찍은 사진' });
+  await expect(slot.getByText('사진장(127.0.0.1:3218)이 꺼져 있습니다', { exact: false })).toBeVisible();
+  await slot.getByRole('radio', { name: /^쓰지 않음/ }).click();
+  await expect(page.getByText('내가 찍은 사진을 껐습니다')).toBeVisible();
 });

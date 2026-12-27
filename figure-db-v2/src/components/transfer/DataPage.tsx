@@ -65,13 +65,16 @@ const SLOTS: Record<string, { title: string; text: string; real: string }> = {
   vision: { title: '피규어 탐지', text: '사진 스캔의 자동 탐지가 쓸 탐지기입니다.', real: '' },
   matting: { title: '배경 지우기', text: '박스를 "배경 지우고 저장"할 때 씁니다.', real: '' },
   identify: { title: '사진으로 제품 찾기', text: '연결하지 않은 박스에 찾기 버튼이 생깁니다. 버튼을 누를 때만 그 박스 하나를 잘라 외부 회사로 보냅니다.', real: '' },
+  photos: { title: '내가 찍은 사진', text: '피규어를 고르면 그 피규어로 찍은 사진이 옆에 나오고, 컬렉션에서 아직 안 찍은 것만 골라 볼 수 있습니다.', real: '' },
   search: { title: '제품 찾기', text: '피규어를 추가할 때 이름으로 정보를 채웁니다. 지금은 지어낸 제품 24개가 든 데모 카탈로그입니다.', real: '직접 만든 카탈로그' },
   sync: { title: 'Notion 내보내기', text: '전송할 내용을 파일로 만들어 보여 주기만 합니다.', real: 'Notion API' },
 };
 /** 다른 서버를 못 쓸 때 무슨 일이 생기는지 */
-const FALLBACK: Record<ProviderSlot, string> = { vision: '이대로 탐지하면 로컬 윤곽 분석으로 대신 찾습니다', matting: '이대로 저장하면 로컬 방식으로 대신 지웁니다', identify: '지금은 찾을 수 없습니다' };
-const PICKED: Record<ProviderSlot, string> = { vision: '자동 탐지에', matting: '배경 지우기에', identify: '사진으로 제품 찾기에' };
-const OFF: Option = { id: '', name: '쓰지 않음', about: '사진을 밖으로 보내지 않습니다.', remote: false };
+const FALLBACK: Record<ProviderSlot, string> = { vision: '이대로 탐지하면 로컬 윤곽 분석으로 대신 찾습니다', matting: '이대로 저장하면 로컬 방식으로 대신 지웁니다', identify: '지금은 찾을 수 없습니다', photos: '그동안 사진 칸은 한 줄로 접힙니다. 사진장 폴더의 start.bat으로 켤 수 있습니다' };
+const PICKED: Record<ProviderSlot, string> = { vision: '자동 탐지에', matting: '배경 지우기에', identify: '사진으로 제품 찾기에', photos: '내가 찍은 사진에' };
+/** 기본값이 없는 자리에서 끄는 칸 */
+const off = (about: string): Option => ({ id: '', name: '쓰지 않음', about, remote: false });
+const OFF: Partial<Record<ProviderSlot, Option>> = { identify: off('사진을 밖으로 보내지 않습니다.'), photos: off('사진 칸이 나오지 않습니다.') };
 interface Option {
   id: string;
   name: string;
@@ -92,7 +95,7 @@ function Connect() {
     <div className="max-w-[860px]">
       <p className="max-w-[66ch] text-ink2">처음 상태로는 모두 이 컴퓨터 안에서만 돌고 인터넷에 아무것도 보내지 않습니다. 사진이 밖으로 나가는 것은 &ldquo;사진으로 제품 찾기&rdquo;를 켰을 때뿐입니다. 다른 서비스를 붙이는 방법은 <Code>docs/PROVIDERS.md</Code>에 있습니다.</p>
       <div className="mt-5 divide-y divide-line border-y border-line2">
-        {data.filter((p) => p.options).map((p) => <Picker key={p.slot} slot={p.slot as ProviderSlot} current={p.id} options={p.slot === 'identify' ? [OFF, ...p.options!] : p.options!} />)}
+        {data.filter((p) => p.options).map((p) => <Picker key={p.slot} slot={p.slot as ProviderSlot} current={p.id} options={[OFF[p.slot as ProviderSlot] ?? [], p.options!].flat()} />)}
         {data.filter((p) => !p.options).map((p) => {
           const s = SLOTS[p.slot];
           return (
@@ -116,7 +119,8 @@ function Picker({ slot, current, options }: { slot: ProviderSlot; current: strin
     try {
       await save({ [slot]: o.id });
       await qc.invalidateQueries({ queryKey: ['providers'] });
-      toast(o.id ? `${PICKED[slot]} ${josa(o.name, '을/를')} 씁니다` : `${SLOTS[slot].title}를 껐습니다`, { key: 'provider' });
+      if (slot === 'photos') qc.removeQueries({ queryKey: ['photos'] });
+      toast(o.id ? `${PICKED[slot]} ${josa(o.name, '을/를')} 씁니다` : `${josa(SLOTS[slot].title, '을/를')} 껐습니다`, { key: 'provider' });
     } catch (e) {
       toast(errorText(e), { tone: 'error' });
     } finally {
